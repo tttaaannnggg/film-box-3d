@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Turn flat film-box scans + annotations.json into assets/<id>.webp (RGBA) and boxes.json.
+"""Turn flat film-box scans + annotations/<id>.json into assets/<id>.webp (RGBA), assets/<id>_thumb.webp
+and boxes.json.
 
-Usage: tools/prep.py --scans DIR [--csv archive_database.csv] [--debug DIR] [ID ...]
+Usage: tools/prep.py [--scans DIR] [--csv archive_database.csv] [--debug DIR] [ID ...]
 Stdlib + Pillow only.
 """
 import argparse
 import csv
+import fcntl
 import json
 import os
 import sys
@@ -13,66 +15,25 @@ import time
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import dieline as dl  # noqa: E402
+
 OUT_LONG = 2560   # output texture longest side
-WORK_LONG = 1400  # flood-fill working resolution
-GRAD_T = 7        # 3x3 morphological gradient above this = edge (barrier)
-SAT_T = 40        # background is grey: HSV saturation below this
-VAL_T = 165       # ... and bright: HSV value above this
+THUMB_LONG = 160
 UNIT = 1000.0     # scan pixels per world unit
-INSET = 0.004     # world-unit step between flap layers inside the end caps
-GRAIN_K = 1.5     # paper-grain barrier: grain > border median * K + ADD
-GRAIN_ADD = 5
-STAGES = {"strip": [0.0, 0.45], "dust": [0.42, 0.62], "tuck": [0.58, 0.78], "cap": [0.74, 1.0]}
+INSET = 0.004     # world-unit step per flap layer (hinge slides inwards so flaps tuck inside without z-fighting)
+# fold timing (fraction of the 0..1 slider) per role; dust flaps fold deepest layer first
+STAGES = {"wall": [0.0, 0.45], "glue": [0.0, 0.3], "tuck": [0.6, 0.8], "cap": [0.72, 1.0], "hanger": [0.72, 1.0]}
 SOURCE_URL = "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/{}"
 
 
-def threshold(img, t):
-    return img.point(lambda v: 255 if v > t else 0)
-
-
-def grain_map(im, size):
-    """Local paper grain (mean |high-pass| x16) at `size`. The scanner bed is far smoother than
-    card stock, which separates white card from white background where colour can't."""
-    g = im.convert("L")
-    hp = ImageChops.difference(g, g.filter(ImageFilter.GaussianBlur(2))).point(lambda v: min(255, v * 16))
-    return hp.resize(size, Image.BOX).filter(ImageFilter.GaussianBlur(2))
-
-
-def border_median(img):
-    w, h = img.size
-    hist = [0] * 256
-    for strip in ((0, 0, w, 3), (0, h - 3, w, h), (0, 0, 3, h), (w - 3, 0, w, h)):
-        hist = [a + b for a, b in zip(hist, img.crop(strip).histogram())]
-    half, acc = sum(hist) / 2, 0
-    for v, n in enumerate(hist):
-        acc += n
-        if acc >= half:
-            return v
-
-
-def background_mask(im):
-    """L image at im.size: 255 where white scanner bed is reachable from the image border."""
-    s = WORK_LONG / max(im.size)
-    size = (round(im.width * s), round(im.height * s))
-    work = im.resize(size, Image.LANCZOS).filter(ImageFilter.GaussianBlur(1))
-    lum = work.convert("L")
-    grad = ImageChops.subtract(lum.filter(ImageFilter.MaxFilter(3)), lum.filter(ImageFilter.MinFilter(3)))
-    grain = grain_map(im, size)
-    grain_t = border_median(grain) * GRAIN_K + GRAIN_ADD
-    _, sat, val = work.convert("HSV").split()
-    passable = threshold(grad, GRAD_T).point(lambda v: 255 - v)
-    passable = ImageChops.multiply(passable, threshold(grain, grain_t).point(lambda v: 255 - v))
-    passable = ImageChops.multiply(passable, sat.point(lambda v: 255 if v < SAT_T else 0))
-    passable = ImageChops.multiply(passable, threshold(val, VAL_T))
-    # close pinholes in the barrier so the fill can't leak through broken card edges
-    passable = passable.filter(ImageFilter.MinFilter(3))
-    framed = Image.new("L", (work.width + 2, work.height + 2), 255)
-    framed.paste(passable, (1, 1))
-    ImageDraw.floodfill(framed, (0, 0), 128)
-    bg = framed.crop((1, 1, work.width + 1, work.height + 1)).point(lambda v: 255 if v == 128 else 0)
-    bg = bg.filter(ImageFilter.MaxFilter(5))  # swallow the barrier ring (edge shadow + grain blur)
-    return bg.resize(im.size, Image.BILINEAR)
+def stage(p):
+    if "stage" in p:
+        return p["stage"]
+    if p["role"] == "dust":
+        s = round(0.62 - 0.08 * p["layer"], 3)
+        return [s, round(s + 0.2, 3)]
+    return STAGES[p["role"]]
 
 
 def convex_hull(points):
@@ -98,10 +59,10 @@ def hull_region(alpha, rect, step=4):
     x0, y0, x1, y1 = rect
     sub = alpha.crop(rect)
     small = sub.resize((max(1, (x1 - x0) // step), max(1, (y1 - y0) // step)), Image.BOX)
-    small = threshold(small, 127).filter(ImageFilter.MinFilter(5)).filter(ImageFilter.MaxFilter(5))
+    small = dl.threshold(small, 127).filter(ImageFilter.MinFilter(5)).filter(ImageFilter.MaxFilter(5))
     w, h = small.size
-    # keep only the component under the rect centre: annotations are ±20px, so a rect can clip
-    # a sliver of the neighbouring panel, which would otherwise blow up the hull
+    # keep only the component under the rect centre: a rect can clip a sliver of a neighbouring
+    # panel, which would otherwise blow up the hull
     if small.getpixel((w // 2, h // 2)) == 255:
         ImageDraw.floodfill(small, (w // 2, h // 2), 128)
     px = small.load()
@@ -117,18 +78,26 @@ def hull_region(alpha, rect, step=4):
 
 
 def build_alpha(im, panels):
-    keep = Image.new("L", im.size, 0)
-    d = ImageDraw.Draw(keep)
-    for p in panels:
-        x0, y0, x1, y1 = p["rect"]
-        d.rectangle((x0, y0, x1 - 1, y1 - 1), fill=255)
-    alpha = ImageChops.subtract(keep, threshold(background_mask(im), 127))
+    def keep_mask(ps):
+        m = Image.new("L", im.size, 0)
+        d = ImageDraw.Draw(m)
+        for p in ps:
+            if p["poly"]:
+                d.polygon([tuple(v) for v in p["poly"]], fill=255)
+            else:
+                x0, y0, x1, y1 = p["rect"]
+                d.rectangle((x0, y0, x1 - 1, y1 - 1), fill=255)
+        return m
+
+    alpha = ImageChops.subtract(keep_mask(panels), dl.threshold(dl.background_mask(im), 127))
     # open then close to drop specks and fill hairline gaps
     alpha = alpha.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(3))
     alpha = alpha.filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.MinFilter(3))
-    for p in panels:  # white-card tuck flaps are where the background fill can leak in
-        if p["kind"] == "tuck":
+    for p in panels:  # white card is where the background fill can leak in
+        if p["hull"]:
             hull_region(alpha, tuple(p["rect"]))
+    if any(p["poly"] for p in panels):  # hulls may have spilled over a polygon outline
+        alpha = ImageChops.multiply(alpha, keep_mask(panels))
     return alpha.filter(ImageFilter.GaussianBlur(0.8))
 
 
@@ -150,94 +119,110 @@ def load_meta(csv_path, filename):
     raise SystemExit(f"{filename} not in {csv_path}")
 
 
-def extent(p):
-    """Panel extent (scan px) perpendicular to its hinge; root: height."""
-    x0, y0, x1, y1 = p["rect"]
-    return (x1 - x0) if p.get("hinge") in ("left", "right") else (y1 - y0)
-
-
-def geometry(box, scan_w, scan_h):
-    panels = box["panels"]
-    by_id = {p["id"]: p for p in panels}
+def geometry(panels, scan_w, scan_h):
+    axis = dl.strip_axis(panels)
     groups = {}
     for p in panels:
-        if "snap" in p:
-            groups.setdefault(p["snap"], []).append(extent(p))
+        if p["snap"]:
+            groups.setdefault(p["snap"], []).append(dl.extent(p, axis))
     snapped = {g: sum(v) / len(v) for g, v in groups.items()}
 
     out, size = [], {}
     for p in panels:  # parents are listed before children
         x0, y0, x1, y1 = p["rect"]
-        perp = snapped[p["snap"]] if "snap" in p else extent(p)
-        hinge = p.get("hinge")
+        perp = snapped[p["snap"]] if p["snap"] else dl.extent(p, axis)
+        hinge = p["hinge"]
         if hinge is None:
-            w, h = x1 - x0, perp
+            w, h = ((x1 - x0), perp) if axis == "y" else (perp, (y1 - y0))
         else:
             pw, ph = size[p["parent"]]
             w, h = (pw, perp) if hinge in ("top", "bottom") else (perp, ph)
         size[p["id"]] = (w, h)
         out.append({
             "id": p["id"],
-            "parent": p.get("parent"),
+            "parent": p["parent"],
             "hinge": hinge,
-            "kind": p["kind"],
+            "role": p["role"],
+            "fold": p["fold"],
             "uv": [round(x0 / scan_w, 5), round(y0 / scan_h, 5), round(x1 / scan_w, 5), round(y1 / scan_h, 5)],
             "size": [round(w / UNIT, 4), round(h / UNIT, 4)],
-            "stage": p.get("stage", STAGES[p["kind"]]),
-            "inset": round(p.get("layer", 0) * INSET, 4),
+            "stage": stage(p),
+            "inset": round(p["layer"] * INSET, 4),
         })
-        assert p.get("parent") is None or p["parent"] in by_id
     return out, {g: round(v / UNIT, 4) for g, v in snapped.items()}
+
+
+def write_thumb(rgba, root_rect, scale, roll, path):
+    x0, y0, x1, y1 = (round(v * scale) for v in root_rect)
+    face = rgba.crop((x0, y0, x1, y1))
+    if roll:
+        face = face.rotate(roll, Image.BICUBIC, expand=True)
+    face.thumbnail((THUMB_LONG, THUMB_LONG), Image.LANCZOS)
+    bg = Image.new("RGB", face.size, (255, 255, 255))
+    bg.paste(face, mask=face.getchannel("A"))
+    bg.save(path, quality=80)
+
+
+def merge_boxes(out_path, entries):
+    """Read-modify-write boxes.json under a lock so parallel prep runs don't clobber each other."""
+    with open(out_path + ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        boxes = {}
+        if os.path.exists(out_path):
+            with open(out_path, encoding="utf-8") as f:
+                boxes = {b["id"]: b for b in json.load(f)["boxes"]}
+        boxes.update(entries)
+        boxes = {k: v for k, v in boxes.items() if k in set(dl.box_ids())}  # drop deleted annotations
+        tmp = out_path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"boxes": [boxes[k] for k in sorted(boxes)]}, f, indent=1)
+            f.write("\n")
+        os.replace(tmp, out_path)
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--scans", required=True, help="directory with the archive scan JPGs")
-    ap.add_argument("--csv", default=os.path.join(ROOT, "archive_database.csv"))
+    dl.scans_arg(ap)
+    ap.add_argument("--csv", default=os.path.join(dl.ROOT, "archive_database.csv"))
     ap.add_argument("--debug", help="write mask overlay previews here")
     ap.add_argument("ids", nargs="*")
     args = ap.parse_args()
 
-    with open(os.path.join(ROOT, "annotations.json"), encoding="utf-8") as f:
-        ann = json.load(f)
-    out_path = os.path.join(ROOT, "boxes.json")
-    boxes = {}
-    if os.path.exists(out_path):
-        with open(out_path, encoding="utf-8") as f:
-            boxes = {b["id"]: b for b in json.load(f)["boxes"]}
-    os.makedirs(os.path.join(ROOT, "assets"), exist_ok=True)
-
-    for box in ann["boxes"]:
-        if args.ids and box["id"] not in args.ids:
-            continue
+    os.makedirs(os.path.join(dl.ROOT, "assets"), exist_ok=True)
+    entries = {}
+    for box_id in args.ids or dl.box_ids():
         t0 = time.time()
-        im = Image.open(os.path.join(args.scans, box["file"])).convert("RGB")
-        alpha = build_alpha(im, box["panels"])
+        box = dl.load_box(box_id)
+        panels = dl.normalize(box)
+        im = dl.open_scan(box, args.scans)
+        alpha = build_alpha(im, panels)
         s = OUT_LONG / max(im.size)
         size = (round(im.width * s), round(im.height * s))
         rgba = im.resize(size, Image.LANCZOS)
         rgba.putalpha(alpha.resize(size, Image.LANCZOS))
-        tex = f"assets/{box['id']}.webp"
-        rgba.save(os.path.join(ROOT, tex), quality=90, method=6)
+        tex = f"assets/{box_id}.webp"
+        thumb = f"assets/{box_id}_thumb.webp"
+        rgba.save(os.path.join(dl.ROOT, tex), quality=90, method=6)
+        write_thumb(rgba, panels[0]["rect"], s, box.get("roll", 0), os.path.join(dl.ROOT, thumb))
         if args.debug:
             os.makedirs(args.debug, exist_ok=True)
             prev = Image.new("RGB", size, (255, 0, 255))
             prev.paste(rgba, mask=rgba.getchannel("A"))
-            prev.save(os.path.join(args.debug, f"{box['id']}_mask.jpg"), quality=85)
-        panels, dims = geometry(box, im.width, im.height)
-        boxes[box["id"]] = {
-            "id": box["id"],
-            "file": box["file"],
-            **load_meta(args.csv, box["file"]),
+            prev.save(os.path.join(args.debug, f"{box_id}_mask.jpg"), quality=85)
+        geo, dims = geometry(panels, im.width, im.height)
+        file = box.get("file", box_id + ".jpg")
+        entries[box_id] = {
+            "id": box_id,
+            "file": file,
+            **load_meta(args.csv, file),
             "texture": tex,
+            "thumb": thumb,
+            "roll": box.get("roll", 0),
             "dims": dims,
-            "panels": panels,
+            "panels": geo,
         }
-        print(f"{box['id']}: {im.size} -> {size} in {time.time() - t0:.1f}s, dims {dims}", file=sys.stderr)
-
-    with open(out_path, "w", encoding="utf-8") as f:
-        json.dump({"boxes": [boxes[k] for k in sorted(boxes)]}, f, indent=1)
-        f.write("\n")
+        print(f"{box_id}: {im.size} -> {size} in {time.time() - t0:.1f}s, dims {dims}", file=sys.stderr)
+    merge_boxes(os.path.join(dl.ROOT, "boxes.json"), entries)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,6 @@
 assets/
 shots/
-TASK.md
+TASK*.md
 __pycache__/
+boxes.json.lock
+boxes.json.tmp

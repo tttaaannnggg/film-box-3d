@@ -12,16 +12,19 @@
    "contributor": "dekuNukem",
    "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00002_000.jpg",
    "texture": "assets/00002_000.webp",
+   "thumb": "assets/00002_000_thumb.webp",
+   "roll": 0,
    "dims": {
-    "height": 1.069,
-    "depth": 1.1205
+    "w0": 1.069,
+    "w1": 1.1205
    },
    "panels": [
     {
      "id": "C",
      "parent": null,
      "hinge": null,
-     "kind": "strip",
+     "role": "wall",
+     "fold": 90,
      "uv": [
       0.2886,
       0.4933,
@@ -42,7 +45,8 @@
      "id": "B",
      "parent": "C",
      "hinge": "top",
-     "kind": "strip",
+     "role": "wall",
+     "fold": 90,
      "uv": [
       0.2886,
       0.24181,
@@ -63,7 +67,8 @@
      "id": "A",
      "parent": "B",
      "hinge": "top",
-     "kind": "strip",
+     "role": "wall",
+     "fold": 90,
      "uv": [
       0.2886,
       0.01055,
@@ -84,7 +89,8 @@
      "id": "D",
      "parent": "C",
      "hinge": "bottom",
-     "kind": "strip",
+     "role": "wall",
+     "fold": 90,
      "uv": [
       0.2886,
       0.73203,
@@ -105,7 +111,8 @@
      "id": "endL",
      "parent": "C",
      "hinge": "left",
-     "kind": "cap",
+     "role": "cap",
+     "fold": 90,
      "uv": [
       0.01924,
       0.4933,
@@ -117,7 +124,7 @@
       1.069
      ],
      "stage": [
-      0.74,
+      0.72,
       1.0
      ],
      "inset": 0.0
@@ -126,7 +133,8 @@
      "id": "endR",
      "parent": "C",
      "hinge": "right",
-     "kind": "cap",
+     "role": "cap",
+     "fold": 90,
      "uv": [
       0.7191,
       0.4933,
@@ -138,7 +146,7 @@
       1.069
      ],
      "stage": [
-      0.74,
+      0.72,
       1.0
      ],
      "inset": 0.0
@@ -147,7 +155,8 @@
      "id": "B_dustL",
      "parent": "B",
      "hinge": "left",
-     "kind": "dust",
+     "role": "dust",
+     "fold": 90,
      "uv": [
       0.07215,
       0.24181,
@@ -159,8 +168,8 @@
       1.1205
      ],
      "stage": [
-      0.42,
-      0.62
+      0.46,
+      0.66
      ],
      "inset": 0.008
     },
@@ -168,7 +177,8 @@
      "id": "B_dustR",
      "parent": "B",
      "hinge": "right",
-     "kind": "dust",
+     "role": "dust",
+     "fold": 90,
      "uv": [
       0.7191,
       0.24181,
@@ -180,8 +190,8 @@
       1.1205
      ],
      "stage": [
-      0.42,
-      0.62
+      0.46,
+      0.66
      ],
      "inset": 0.008
     },
@@ -189,7 +199,8 @@
      "id": "D_dustL",
      "parent": "D",
      "hinge": "left",
-     "kind": "dust",
+     "role": "dust",
+     "fold": 90,
      "uv": [
       0.07215,
       0.73203,
@@ -201,8 +212,8 @@
       1.1205
      ],
      "stage": [
-      0.42,
-      0.62
+      0.38,
+      0.58
      ],
      "inset": 0.012
     },
@@ -210,7 +221,8 @@
      "id": "D_dustR",
      "parent": "D",
      "hinge": "right",
-     "kind": "dust",
+     "role": "dust",
+     "fold": 90,
      "uv": [
       0.7191,
       0.73203,
@@ -222,8 +234,8 @@
       1.1205
      ],
      "stage": [
-      0.42,
-      0.62
+      0.38,
+      0.58
      ],
      "inset": 0.012
     },
@@ -231,7 +243,8 @@
      "id": "A_tuckL",
      "parent": "A",
      "hinge": "left",
-     "kind": "tuck",
+     "role": "dust",
+     "fold": 90,
      "uv": [
       0.12025,
       0.01055,
@@ -243,8 +256,8 @@
       1.069
      ],
      "stage": [
-      0.58,
-      0.78
+      0.54,
+      0.74
      ],
      "inset": 0.004
     },
@@ -252,7 +265,8 @@
      "id": "A_tuckR",
      "parent": "A",
      "hinge": "right",
-     "kind": "tuck",
+     "role": "dust",
+     "fold": 90,
      "uv": [
       0.7191,
       0.01055,
@@ -264,8 +278,8 @@
       1.069
      ],
      "stage": [
-      0.58,
-      0.78
+      0.54,
+      0.74
      ],
      "inset": 0.004
     }
@@ -283,16 +297,19 @@
    "contributor": "dekuNukem",
    "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00036_000.jpg",
    "texture": "assets/00036_000.webp",
+   "thumb": "assets/00036_000_thumb.webp",
+   "roll": 0,
    "dims": {
-    "height": 0.9085,
-    "depth": 0.9788
+    "w0": 0.9085,
+    "w1": 0.9788
    },
    "panels": [
     {
      "id": "F",
      "parent": null,
      "hinge": null,
-     "kind": "strip",
+     "role": "wall",
+     "fold": 90,
      "uv": [
       0.30247,
       0.26646,
@@ -313,7 +330,8 @@
      "id": "T",
      "parent": "F",
      "hinge": "top",
-     "kind": "strip",
+     "role": "wall",
+     "fold": 90,
      "uv": [
       0.30247,
       0.0205,
@@ -334,7 +352,8 @@
      "id": "X",
      "parent": "F",
      "hinge": "bottom",
-     "kind": "strip",
+     "role": "wall",
+     "fold": 90,
      "uv": [
       0.30247,
       0.49628,
@@ -355,7 +374,8 @@
      "id": "Bm",
      "parent": "X",
      "hinge": "bottom",
-     "kind": "strip",
+     "role": "wall",
+     "fold": 90,
      "uv": [
       0.30247,
       0.74558,
@@ -376,7 +396,8 @@
      "id": "endL",
      "parent": "F",
      "hinge": "left",
-     "kind": "cap",
+     "role": "cap",
+     "fold": 90,
      "uv": [
       0.14891,
       0.26646,
@@ -388,7 +409,7 @@
       0.9085
      ],
      "stage": [
-      0.74,
+      0.72,
       1.0
      ],
      "inset": 0.0
@@ -397,7 +418,8 @@
      "id": "endR",
      "parent": "F",
      "hinge": "right",
-     "kind": "cap",
+     "role": "cap",
+     "fold": 90,
      "uv": [
       0.67939,
       0.26646,
@@ -409,7 +431,7 @@
       0.9085
      ],
      "stage": [
-      0.74,
+      0.72,
       1.0
      ],
      "inset": 0.0
@@ -418,7 +440,8 @@
      "id": "T_dustL",
      "parent": "T",
      "hinge": "left",
-     "kind": "dust",
+     "role": "dust",
+     "fold": 90,
      "uv": [
       0.21405,
       0.0205,
@@ -430,8 +453,8 @@
       0.9788
      ],
      "stage": [
-      0.42,
-      0.62
+      0.46,
+      0.66
      ],
      "inset": 0.008
     },
@@ -439,7 +462,8 @@
      "id": "T_dustR",
      "parent": "T",
      "hinge": "right",
-     "kind": "dust",
+     "role": "dust",
+     "fold": 90,
      "uv": [
       0.67939,
       0.0205,
@@ -451,8 +475,8 @@
       0.9788
      ],
      "stage": [
-      0.42,
-      0.62
+      0.46,
+      0.66
      ],
      "inset": 0.008
     },
@@ -460,7 +484,8 @@
      "id": "X_dustL",
      "parent": "X",
      "hinge": "left",
-     "kind": "dust",
+     "role": "dust",
+     "fold": 90,
      "uv": [
       0.21405,
       0.49628,
@@ -472,8 +497,8 @@
       0.9788
      ],
      "stage": [
-      0.42,
-      0.62
+      0.38,
+      0.58
      ],
      "inset": 0.012
     },
@@ -481,7 +506,8 @@
      "id": "X_dustR",
      "parent": "X",
      "hinge": "right",
-     "kind": "dust",
+     "role": "dust",
+     "fold": 90,
      "uv": [
       0.67939,
       0.49628,
@@ -493,8 +519,8 @@
       0.9788
      ],
      "stage": [
-      0.42,
-      0.62
+      0.38,
+      0.58
      ],
      "inset": 0.012
     },
@@ -502,7 +528,8 @@
      "id": "Bm_tuckL",
      "parent": "Bm",
      "hinge": "left",
-     "kind": "tuck",
+     "role": "dust",
+     "fold": 90,
      "uv": [
       0.17838,
       0.74558,
@@ -514,8 +541,8 @@
       0.9085
      ],
      "stage": [
-      0.58,
-      0.78
+      0.54,
+      0.74
      ],
      "inset": 0.004
     },
@@ -523,7 +550,8 @@
      "id": "Bm_tuckR",
      "parent": "Bm",
      "hinge": "right",
-     "kind": "tuck",
+     "role": "dust",
+     "fold": 90,
      "uv": [
       0.67939,
       0.74558,
@@ -535,8 +563,8 @@
       0.9085
      ],
      "stage": [
-      0.58,
-      0.78
+      0.54,
+      0.74
      ],
      "inset": 0.004
     }
