@@ -12,7 +12,7 @@
     {"id": "B_dustR", "rect": [2990, 1100, 3900, 2244], "role": "dust", "parent": "B", "hinge": "right", "layer": 2},
     {"id": "D_dustL", "rect": [300, 3330, 1200, 4450], "role": "dust", "parent": "D", "hinge": "left", "layer": 3},
     {"id": "D_dustR", "rect": [2990, 3330, 3900, 4450], "role": "dust", "parent": "D", "hinge": "right", "layer": 3},
-    {"id": "A_tuckL", "rect": [500, 48, 1200, 1100], "role": "dust", "parent": "A", "hinge": "left", "layer": 1},
-    {"id": "A_tuckR", "rect": [2990, 48, 3700, 1100], "role": "dust", "parent": "A", "hinge": "right", "layer": 1}
+    {"id": "A_dustL", "rect": [500, 48, 1200, 1100], "role": "dust", "parent": "A", "hinge": "left", "layer": 1},
+    {"id": "A_dustR", "rect": [2990, 48, 3700, 1100], "role": "dust", "parent": "A", "hinge": "right", "layer": 1}
   ]
 }
