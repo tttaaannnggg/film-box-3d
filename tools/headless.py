@@ -21,13 +21,30 @@ LOCK = os.path.join(tempfile.gettempdir(), "film-box-3d-chrome.lock")
 CHROME = shutil.which("google-chrome-stable") or shutil.which("google-chrome") or shutil.which("chromium")
 
 
-def screenshot(url, out, size=(1400, 900), budget=8000, log=None, timeout=300):
-    """Render `url` into `out`; returns Chrome's stderr text. Raises RuntimeError if no file was written."""
+def screenshot(url, out, size=(1400, 900), budget=8000, log=None, timeout=75, attempts=3):
+    """Render `url` into `out`; returns Chrome's stderr text. Raises RuntimeError if no file was written.
+
+    Headless Chrome with a virtual-time budget occasionally never finishes (seen with SwiftShader on heavy pages);
+    such a run is killed after `timeout` seconds and retried, up to `attempts` times."""
     if not CHROME:
         raise RuntimeError("google-chrome-stable / chromium not found")
     out = os.path.abspath(out)
-    if os.path.exists(out):
-        os.unlink(out)
+    text = ""
+    for _ in range(attempts):
+        if os.path.exists(out):
+            os.unlink(out)
+        text = _run(url, out, size, budget, timeout)
+        if os.path.exists(out):
+            break
+    if log:
+        with open(log, "w") as f:
+            f.write(text)
+    if not os.path.exists(out):
+        raise RuntimeError(f"chrome wrote no screenshot for {url} in {attempts} attempts:\n{text[-2000:]}")
+    return text
+
+
+def _run(url, out, size, budget, timeout):
     with open(LOCK, "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         profile = tempfile.mkdtemp(prefix="fb3d-chrome-")
@@ -54,11 +71,6 @@ def screenshot(url, out, size=(1400, 900), budget=8000, log=None, timeout=300):
         err.seek(0)
         text = err.read()
         err.close()
-    if log:
-        with open(log, "w") as f:
-            f.write(text)
-    if not os.path.exists(out):
-        raise RuntimeError(f"chrome wrote no screenshot for {url}:\n{text[-2000:]}")
     return text
 
 
@@ -74,6 +86,8 @@ def main():
     ap.add_argument("--budget", type=int, default=8000, help="--virtual-time-budget in ms")
     ap.add_argument("--log")
     a = ap.parse_args()
+    # a SIGTERM (e.g. from `timeout`) unwinds through screenshot()'s finally, which kills Chrome's process group
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     try:
         text = screenshot(a.url, a.out, tuple(int(v) for v in a.size.split(",")), a.budget, a.log)
     except RuntimeError as e:

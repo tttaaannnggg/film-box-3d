@@ -255,20 +255,10 @@ const MARKS = {
     });
   },
 };
-// weekly skin rotation, mirrors SKIN_ROTATION / ROTATION_EPOCH in tools/release.py (keep in sync); used for
-// releases without an explicit "skin" field (the tool always writes one)
-const SKIN_ROTATION = ['te', 'marathon', 'kodak', 'aperture', 'fuji', 'nostromo', 'white', 'ilford', 'kraft'];
-const ROTATION_EPOCH = Date.UTC(2026, 11, 14); // Monday of the launch week = week 0
-export function rotationSkin(date) {
-  const [y, m, d] = date.split('-').map(Number);
-  const t = Date.UTC(y, m - 1, d);
-  const monday = t - ((new Date(t).getUTCDay() + 6) % 7) * 864e5;
-  const week = Math.floor((monday - ROTATION_EPOCH) / (7 * 864e5));
-  return SKIN_ROTATION[((week % SKIN_ROTATION.length) + SKIN_ROTATION.length) % SKIN_ROTATION.length];
-}
-
-// skin of the carton being built; set by the ReleasePack constructor, which generates all textures synchronously
+// skin and texture resolution of the carton being built; set by the Carton constructor, which generates all
+// textures synchronously. res < 1 shrinks every canvas (cartons that are only seen from a distance).
 let skin = SKINS.kraft;
+let res = 1;
 
 // seeded PRNG (cyrb-ish hash -> mulberry32) so a release's carton looks the same on every load
 function rng(seed) {
@@ -337,7 +327,7 @@ function finishTexture(c, aniso) {
 // one face of a board panel: the skin's board (inside: plain kraft), faint flute shadows along `flutes` ('x' | 'y')
 function boardTexture(w, h, { inner = false, flutes = 'y', seed = '', print = null, face = '', aniso = 1 }) {
   const sk = inner ? SKINS.kraft : skin;
-  const s = Math.min(1, 1024 / (Math.max(w, h) * PPU));
+  const s = Math.min(1, (1024 * res) / (Math.max(w, h) * PPU));
   const ppu = PPU * s;
   const c = canvas(w * ppu, h * ppu);
   const ctx = c.getContext('2d');
@@ -528,24 +518,29 @@ function fragile(ctx, w, h, ppu, r) {
   });
 }
 
+// Label text, the same fields for every carton (release pack, sealed pack, shipper):
+// { seed, kicker, date, title, line, right: [two short lines], code, big (tag labels: the big number) }
+const labelScale = () => (res >= 0.7 ? 1 : 0.5);
+
 // stark black-on-white tag with a big index number (skin label: 'tag')
-function tagLabelTexture(release, count, aniso) {
-  const W = 1200, H = 800;
-  const c = canvas(W, H);
+function tagLabelTexture(L, aniso) {
+  const W = 1200, H = 800, k = labelScale();
+  const c = canvas(W * k, H * k);
   const ctx = c.getContext('2d');
-  const r = rng(release.id + 'label');
+  ctx.scale(k, k);
+  const r = rng(L.seed + 'label');
   const mono = (px, weight = 'bold') => `${weight} ${px}px "DejaVu Sans Mono", Menlo, Consolas, monospace`;
   ctx.fillStyle = '#fafafa';
   ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = '#0c0c0c';
   ctx.font = '900 520px "DejaVu Sans", Impact, sans-serif';
-  ctx.fillText(String(Math.floor(r() * 90) + 10), 40, 560);
+  ctx.fillText(L.big, 40, 560, 700);
   ctx.fillRect(40, 600, W - 80, 10);
   ctx.font = mono(34);
-  ctx.fillText(release.title.toUpperCase().slice(0, 40), 40, 660);
+  ctx.fillText(L.title.toUpperCase().slice(0, 40), 40, 660);
   ctx.font = mono(26, 'normal');
-  ctx.fillText(`${release.date} · ${count} UNITS · ${release.id.toUpperCase()}`, 40, 705);
-  ctx.fillText('FILM PACKAGING ARCHIVE / CARGO', 40, 745);
+  ctx.fillText(`${L.date} · ${L.line}`, 40, 705);
+  ctx.fillText(`FILM PACKAGING ARCHIVE / ${L.kicker}`, 40, 745);
   // vertical stripe block on the right
   let x = 760;
   while (x < W - 50) {
@@ -557,17 +552,18 @@ function tagLabelTexture(release, count, aniso) {
   ctx.save();
   ctx.translate(W - 30, 60);
   ctx.rotate(Math.PI / 2);
-  ctx.fillText(`IDX ${lotCode(release.id)} · REV 1.0`, 0, 0);
+  ctx.fillText(`IDX ${lotCode(L.seed)} · REV 1.0`, 0, 0);
   ctx.restore();
   return finishTexture(c, aniso);
 }
 
 // thermal shipping label, drawn at 2x for crisp text
-function labelTexture(release, count, aniso) {
-  const W = 1200, H = 800;
-  const c = canvas(W, H);
+function labelTexture(L, aniso) {
+  const W = 1200, H = 800, k = labelScale();
+  const c = canvas(W * k, H * k);
   const ctx = c.getContext('2d');
-  const r = rng(release.id + 'label');
+  ctx.scale(k, k);
+  const r = rng(L.seed + 'label');
   ctx.fillStyle = '#f3f0e8';
   ctx.fillRect(0, 0, W, H);
   const mono = (px, weight = 'bold') => `${weight} ${px}px "DejaVu Sans Mono", Menlo, Consolas, monospace`;
@@ -591,19 +587,19 @@ function labelTexture(release, count, aniso) {
   ctx.fillText('FILM PACKAGING ARCHIVE', 60, 86);
   ctx.fillStyle = '#161616';
   ctx.font = mono(30);
-  ctx.fillText('RELEASE PACK', 60, 186);
+  ctx.fillText(L.kicker, 60, 186);
   ctx.textAlign = 'right';
-  ctx.fillText(`${release.date}`, W - 60, 186);
+  ctx.fillText(L.date, W - 60, 186);
   ctx.textAlign = 'left';
-  ctx.font = sans(fit(release.title.toUpperCase(), sans, 150, W - 120), 900);
-  ctx.fillText(release.title.toUpperCase(), 56, 296);
+  ctx.font = sans(fit(L.title.toUpperCase(), sans, 150, W - 120), 900);
+  ctx.fillText(L.title.toUpperCase(), 56, 296);
   ctx.fillRect(24, 382, W - 48, 6);
   ctx.font = mono(64);
-  ctx.fillText(`${count} BOX${count === 1 ? '' : 'ES'}`, 60, 446);
+  ctx.fillText(L.line, 60, 446, 680);
   ctx.textAlign = 'right';
   ctx.font = mono(30, 'normal');
-  ctx.fillText('FRAGILE · FILM', W - 60, 432);
-  ctx.fillText('NO X-RAY', W - 60, 470);
+  ctx.fillText(L.right[0], W - 60, 432);
+  ctx.fillText(L.right[1], W - 60, 470);
   ctx.textAlign = 'left';
   ctx.fillRect(24, 508, W - 48, 6);
   // fake barcode
@@ -619,8 +615,7 @@ function labelTexture(release, count, aniso) {
   });
   ctx.font = mono(30, 'normal');
   ctx.textAlign = 'center';
-  const code = `FPA ${release.id.toUpperCase()} ${String(count).padStart(3, '0')}`;
-  ctx.fillText(code.split('').join(' '), W / 2, by + bh + 32);
+  ctx.fillText(L.code.split('').join(' '), W / 2, by + bh + 32);
   // thermal print: faded streaks and specks
   ctx.globalCompositeOperation = 'destination-out';
   for (let i = 0; i < 6; i++) {
@@ -628,10 +623,11 @@ function labelTexture(release, count, aniso) {
     ctx.fillRect(0, r() * H, W, 2 + r() * 6);
   }
   ctx.globalCompositeOperation = 'source-over';
-  const bg = canvas(W, H).getContext('2d');
+  const bg = canvas(W * k, H * k).getContext('2d');
+  bg.scale(k, k);
   bg.fillStyle = '#f3f0e8';
   bg.fillRect(0, 0, W, H);
-  bg.drawImage(c, 0, 0);
+  bg.drawImage(c, 0, 0, W, H);
   for (let i = 0; i < 1800; i++) {
     bg.fillStyle = r() < 0.5 ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.35)';
     bg.fillRect(r() * W, r() * H, 1.5, 1.5);
@@ -645,7 +641,7 @@ const COND = '"DejaVu Sans Condensed", "Arial Narrow", "Roboto Condensed", syste
 
 // ink-only canvas (transparent background) of w x h world units at up to `ppu` px per unit, long side <= max px
 function inkCanvas(w, h, ppu, max) {
-  const s = Math.min(ppu, max / w, max / h);
+  const s = Math.min(ppu * res, (max * Math.max(res, 0.25)) / w, (max * Math.max(res, 0.25)) / h);
   const c = canvas(w * s, h * s);
   const ctx = c.getContext('2d');
   ctx.fillStyle = ctx.strokeStyle = skin.micro;
@@ -949,24 +945,24 @@ function fanLayout(dims, pack) {
   return out;
 }
 
-// ---------- the pack ----------
-export class ReleasePack {
-  // items: [{ id, dims: [w, h, d], brand, product, format, iso }] in release order
-  // skin: a SKINS key (default kraft)
-  constructor(release, items, { aniso = 1, skin: skinName = 'kraft' } = {}) {
+// ---------- cartons ----------
+// A regular slotted carton: walls, floor, four top flaps, tape, label, marks. Used for release packs, sealed
+// (not yet released) packs and the weekly master shippers.
+// W, D, Hin: inner size. label: label fields (see labelTexture). lot, lotLine: lot code + the line under it on the
+// left end wall. band: fine print along the flap edges and around the label (null: none). manifest(mw, maxH):
+// packing-list decal { texture, h } for the right end wall (null: none). fragile: the FRAGILE stamp.
+// res: texture resolution scale (cartons only seen from afar use less).
+export class Carton {
+  constructor({ W, D, Hin, skin: skinName = 'kraft', seed, label: labelSpec, lot, lotLine, band = null, manifest = null,
+    fragile: withFragile = true, aniso = 1, res: resolution = 1 }) {
     skin = SKINS[skinName] ?? SKINS.kraft;
+    res = resolution;
     this.skin = skin;
-    this.release = release;
-    this.items = items;
     this.root = new THREE.Group();
     this.disposables = [];
-    const dims = items.map((it) => it.dims);
-    const pack = packLayout(dims);
-    const W = pack.W, D = pack.D, Hin = pack.H;
     const X = W / 2 + T, Z = D / 2 + T;
     const top = T + Hin;          // side walls' top edge; minor flaps lie on it, major flaps on those
-    this.size = { W, D, Hin, X, Z, top };
-    const seed = release.id;
+    this.size = { W, D, Hin, X, Z, top, H: top + 2 * T };
     const tex = (w, h, o) => this.keep(boardTexture(w, h, { aniso, ...o }));
     const mat = (o) => this.keep(new THREE.MeshStandardMaterial({ roughness: 0.92, ...o }));
     const edge = mat({ map: this.keep(fluteTexture(aniso)) });
@@ -976,8 +972,7 @@ export class ReleasePack {
     ];
 
     // micrographics: ink-only decals with their own high-res canvases (the board textures are too coarse)
-    const lot = (this.lot = lotCode(release.id));
-    const contents = contentsLine(items);
+    const contents = band;
     const decal = (map, w, h) => {
       const m = new THREE.Mesh(this.keep(new THREE.PlaneGeometry(w, h)),
         mat({ map: this.keep(map), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
@@ -987,7 +982,7 @@ export class ReleasePack {
 
     // walls (front/back one board thicker so the major flaps hinge above the minor ones) and floor
     const fbH = top + T;
-    const [frontO, frontI] = board(2 * X, fbH, { outer: fragile }, 'y', 'front');
+    const [frontO, frontI] = board(2 * X, fbH, { outer: withFragile ? fragile : null }, 'y', 'front');
     const front = slab([2 * X, fbH, T], 2, 1, frontO, frontI, edge);
     front.position.set(0, fbH / 2, D / 2 + T / 2);
     const [backO, backI] = board(2 * X, fbH, { outer: certificate }, 'y', 'back');
@@ -1007,7 +1002,7 @@ export class ReleasePack {
           s.font = `bold ${rad * 0.55}px ${MONO}`;
           s.fillText(`LOT ${lot}`, w * 0.92, h * 0.8);
           s.font = `${rad * 0.42}px ${MONO}`;
-          s.fillText(`${release.date} · ${items.length} PCS`, w * 0.92, h * 0.8 + rad * 0.6);
+          s.fillText(lotLine, w * 0.92, h * 0.8 + rad * 0.6);
         });
       },
     };
@@ -1017,12 +1012,14 @@ export class ReleasePack {
       m.position.set(s * (W / 2 + T / 2), top / 2, 0);
       return m;
     });
-    const mw = D * 0.86;
-    const { texture: manifestTex, h: mh } = manifestTexture(release, items, lot, mw, Math.min(top * 0.6, mw * 0.8), aniso);
-    const manifest = decal(manifestTex, mw, mh);
-    manifest.rotation.y = Math.PI / 2;
-    manifest.position.set(X + 0.003, top * 0.36, 0); // centre of the area below the arrows
-    this.root.add(manifest);
+    if (manifest) {
+      const mw = D * 0.86;
+      const { texture: manifestTex, h: mh } = manifest(mw, Math.min(top * 0.6, mw * 0.8));
+      const m = decal(manifestTex, mw, mh);
+      m.rotation.y = Math.PI / 2;
+      m.position.set(X + 0.003, top * 0.36, 0); // centre of the area below the arrows
+      this.root.add(m);
+    }
     const [floorO, floorI] = board(W, D, {}, 'x');
     const floor = slab([W, T, D], 1, -1, floorO, floorI, edge);
     floor.position.set(0, T / 2, 0);
@@ -1077,6 +1074,7 @@ export class ReleasePack {
       }
       this.tapeHalves.push(half);
       // contents fine print along the flap's hinge edge
+      if (!contents) return;
       const bh = Math.min(0.085, flapD * 0.08);
       const band = decal(edgeBandTexture(contents, 2 * X * 0.92, bh, aniso), 2 * X * 0.92, bh);
       band.rotation.set(-Math.PI / 2, 0, s > 0 ? 0 : Math.PI);
@@ -1111,23 +1109,90 @@ export class ReleasePack {
     let lw = lh * 1.5;
     if (lw > X * 0.9) (lw = X * 0.9), (lh = lw / 1.5);
     const label = new THREE.Mesh(this.keep(new THREE.PlaneGeometry(lw, lh)),
-      mat({ map: this.keep((skin.label === 'tag' ? tagLabelTexture : labelTexture)(release, items.length, aniso)), roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -3 }));
+      mat({ map: this.keep((skin.label === 'tag' ? tagLabelTexture : labelTexture)(labelSpec, aniso)), roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -3 }));
     label.position.set(X - lw / 2 - Math.min(0.35, X * 0.12), fbH * 0.48, Z + 0.003);
     label.rotation.z = deg(rng(seed)() * 3 - 1.5);
     label.receiveShadow = true;
     this.root.add(label);
     // printed band of contents fine print around the label
-    const m = Math.min(0.11, lh * 0.08);
-    const [fw, fh] = [lw + 2 * m + 0.06, lh + 2 * m + 0.06];
-    const frameBand = decal(frameBandTexture(contents, fw, fh, m, aniso), fw, fh);
-    frameBand.position.set(label.position.x, label.position.y, Z + 0.002);
-    this.root.add(frameBand);
+    if (contents) {
+      const m = Math.min(0.11, lh * 0.08);
+      const [fw, fh] = [lw + 2 * m + 0.06, lh + 2 * m + 0.06];
+      const frameBand = decal(frameBandTexture(contents, fw, fh, m, aniso), fw, fh);
+      frameBand.position.set(label.position.x, label.position.y, Z + 0.002);
+      this.root.add(frameBand);
+    }
+    this.flapD = flapD;
+    this.setOpen(0);
+  }
+
+  keep(o) {
+    this.disposables.push(o);
+    return o;
+  }
+
+  // 0 - 0.1: the tape is slit; 0.1 - 0.43: the flaps swing open (majors first, slight overshoot)
+  setOpen(t) {
+    this.t = t;
+    const c = stage(t, 0, 0.07);
+    const flapsMoving = t > 0.1;
+    this.cut.visible = c > 0 && !flapsMoving;
+    this.cut.scale.x = Math.max(1e-3, c * this.cutLen);
+    for (const tc of this.tabCuts) {
+      const k = stage(t, 0.05, 0.1);
+      tc.visible = k > 0 && !flapsMoving;
+      tc.scale.x = Math.max(1e-3, k * (this.tabLen + 2 * T));
+    }
+    for (const f of this.flaps) {
+      const k = stage(t, f.t0, f.t1);
+      const a = f.open * (k ? outBack(k) : 0);
+      f.pivot.rotation.set(0, 0, 0);
+      f.pivot.rotation[f.axis] = f.sign * a;
+    }
+  }
+
+  // local bounds, closed (open: with the flaps up)
+  box(open = false) {
+    const { X, Z, H } = this.size;
+    return new THREE.Box3(new THREE.Vector3(-X, 0, -Z), new THREE.Vector3(X, H + (open ? this.flapD * 0.9 : 0), Z));
+  }
+
+  dispose() {
+    this.root.traverse((o) => o.geometry?.dispose());
+    for (const o of this.disposables) o.dispose();
+  }
+}
+
+// ---------- the release pack ----------
+// A carton holding one release's film boxes (packed print-up in layers); opening flies them out into a display
+// above it. items: [{ id, dims: [w, h, d], brand, product, format, iso }] in release order.
+export class ReleasePack {
+  constructor(release, items, { aniso = 1, skin: skinName = 'kraft', res: resolution = 1 } = {}) {
+    this.release = release;
+    this.items = items;
+    const dims = items.map((it) => it.dims);
+    const pack = packLayout(dims);
+    const n = items.length;
+    const lot = lotCode(release.id);
+    this.carton = new Carton({
+      W: pack.W, D: pack.D, Hin: pack.H, skin: skinName, seed: release.id, aniso, res: resolution,
+      label: {
+        seed: release.id, kicker: 'RELEASE PACK', date: release.date, title: release.title, line: `${n} BOX${n === 1 ? '' : 'ES'}`,
+        right: ['FRAGILE · FILM', 'NO X-RAY'], code: `FPA ${release.id.toUpperCase()} ${String(n).padStart(3, '0')}`, big: String(n),
+      },
+      lot, lotLine: `${release.date} · ${n} PCS`, band: contentsLine(items),
+      manifest: (mw, maxH) => manifestTexture(release, items, lot, mw, maxH, aniso),
+    });
+    this.root = this.carton.root;
+    this.size = this.carton.size;
+    const { top, Z } = this.size;
+    const flapD = this.carton.flapD;
 
     // film box slots: packed pose (lying print-up) and display pose
     const lie = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
     const fan = fanLayout(dims, { top: top + 2 * T + flapD * 0.9 + 0.3, z: Z * 0.3 });
     const order = [...pack.placed].sort((a, b) => b.y - a.y || b.z - a.z || a.x - b.x).map((p) => p.i); // top layer leaves first
-    const spread = items.length > 1 ? 0.3 / (items.length - 1) : 0;
+    const spread = n > 1 ? 0.3 / (n - 1) : 0;
     this.slots = [];
     for (const p of pack.placed) {
       const holder = new THREE.Group();
@@ -1144,40 +1209,31 @@ export class ReleasePack {
     this.setOpen(0);
   }
 
-  keep(o) {
-    this.disposables.push(o);
-    return o;
-  }
-
   // a loaded film box model (fold 1); its bounds are centred on the slot's holder
   setModel(i, model) {
     const slot = this.slots[i];
+    slot.model?.dispose();
+    if (slot.model) slot.holder.remove(slot.model.root);
     const bb = model.bounds();
-    model.root.position.y -= (bb.min.y + bb.max.y) / 2;
+    if (!model.centered) model.root.position.y -= (bb.min.y + bb.max.y) / 2;
     model.root.traverse((o) => (o.userData.releaseSlot = i));
     slot.holder.add(model.root);
     slot.model = model;
   }
 
+  // drop the film box models (textures) again, e.g. when the pack is closed and put back
+  clearModels() {
+    for (const s of this.slots) {
+      if (!s.model) continue;
+      s.holder.remove(s.model.root);
+      s.model.dispose();
+      s.model = null;
+    }
+  }
+
   setOpen(t) {
     this.t = t;
-    // 0 - 0.1: slit the tape
-    const c = stage(t, 0, 0.07);
-    const flapsMoving = t > 0.1;
-    this.cut.visible = c > 0 && !flapsMoving;
-    this.cut.scale.x = Math.max(1e-3, c * this.cutLen);
-    for (const tc of this.tabCuts) {
-      const k = stage(t, 0.05, 0.1);
-      tc.visible = k > 0 && !flapsMoving;
-      tc.scale.x = Math.max(1e-3, k * (this.tabLen + 2 * T));
-    }
-    // flaps: majors first, then the minor ones, with a little overshoot
-    for (const f of this.flaps) {
-      const k = stage(t, f.t0, f.t1);
-      const a = f.open * (k ? outBack(k) : 0);
-      f.pivot.rotation.set(0, 0, 0);
-      f.pivot.rotation[f.axis] = f.sign * a;
-    }
+    this.carton.setOpen(t);
     // film boxes: rise straight up out of the carton, then fly to their display spot
     const tmp = new THREE.Vector3();
     for (const s of this.slots) {
@@ -1227,7 +1283,6 @@ export class ReleasePack {
 
   dispose() {
     for (const s of this.slots) s.model?.dispose();
-    this.root.traverse((o) => o.geometry?.dispose());
-    for (const o of this.disposables) o.dispose();
+    this.carton.dispose();
   }
 }

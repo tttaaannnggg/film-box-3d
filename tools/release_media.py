@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Render a release pack's opening animation for Discord: shots/release_<id>.gif (looping, ~640 px wide,
-<= 8 MB), a still shots/release_<id>.png (fully open) and, when ffmpeg is on PATH, shots/release_<id>.mp4.
+"""Render a release's daily unload for Discord: the pack lifts out of the week's master shipper, lands in front
+of it and opens (tape, flaps, film boxes fan out). Writes shots/release_<id>.gif (looping, ~640 px wide,
+<= 8 MB), a still shots/release_<id>.png (final state) and, when ffmpeg is on PATH, shots/release_<id>.mp4.
 
-Usage: tools/release_media.py <release id> [--frames 24] [--az 35] [--el 20] [--width 640] [--base URL]
+Usage: tools/release_media.py <release id> [--frames 30] [--az DEG] [--el DEG] [--width 640] [--base URL]
 
 Frames are headless Chrome screenshots (SwiftShader, via tools/headless.py: one Chrome at a time) of
-?release=<id>&open=<t>&az=..&el=..&ui=0, rendered at 2x and downscaled. Also writes
-shots/release_<id>_frames.jpg, a contact sheet of every third frame for checking. Without --base the repo is
-served on a free local port for the duration of the run. Pillow only.
+drops/?release=<id>&t=<0..1>&ui=0 (t scrubs the unload + opening deterministically), rendered at 2x and
+downscaled. Also writes shots/release_<id>_frames.jpg, a contact sheet of every third frame for checking.
+Without --base the repo is served on a free local port for the duration of the run. Pillow only.
 """
 import argparse
 import functools
@@ -27,7 +28,7 @@ from headless import screenshot  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOTS = os.path.join(ROOT, "shots")
-OPEN_SECONDS = 2.5        # app.js OPEN_SECONDS
+SEQUENCE_SECONDS = 3.8    # drops/drops.js PACK_SECONDS: unload (first 30 %) + opening
 HOLD_START_MS = 600
 HOLD_END_MS = 2200
 MAX_BYTES = 8 * 1024 * 1024
@@ -88,9 +89,9 @@ def encode_mp4(frame_paths, durations, path):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("id")
-    ap.add_argument("--frames", type=int, default=24)
-    ap.add_argument("--az", type=float, default=35)
-    ap.add_argument("--el", type=float, default=20)
+    ap.add_argument("--frames", type=int, default=30)
+    ap.add_argument("--az", type=float, help="camera azimuth (default: the drops page's)")
+    ap.add_argument("--el", type=float, help="camera elevation (default: the drops page's)")
     ap.add_argument("--width", type=int, default=640)
     ap.add_argument("--base", help="viewer URL (default: serve the repo on a free local port)")
     a = ap.parse_args()
@@ -103,7 +104,8 @@ def main():
     httpd, base = (None, a.base) if a.base else serve()
     os.makedirs(SHOTS, exist_ok=True)
     size = (a.width * 2, round(a.width * 2 * 10 / 16))
-    url = lambda t: f"{base}?release={a.id}&open={t:.4f}&az={a.az:g}&el={a.el:g}&ui=0"  # noqa: E731
+    view = (f"&az={a.az:g}" if a.az is not None else "") + (f"&el={a.el:g}" if a.el is not None else "")
+    url = lambda t: f"{base}drops/?release={a.id}&t={t:.4f}{view}&ui=0"  # noqa: E731
     ts = [i / (a.frames - 1) for i in range(a.frames)]
     with tempfile.TemporaryDirectory() as tmp:
         paths = [os.path.join(tmp, f"f{i:03d}.png") for i in range(a.frames)]
@@ -119,7 +121,7 @@ def main():
                 httpd.shutdown()
 
         frames = [Image.open(p).convert("RGB") for p in paths]
-        step = round(OPEN_SECONDS * 1000 / (a.frames - 1))
+        step = round(SEQUENCE_SECONDS * 1000 / (a.frames - 1))
         durations = [HOLD_START_MS] + [step] * (a.frames - 2) + [HOLD_END_MS]
         gif = os.path.join(SHOTS, f"release_{a.id}.gif")
         n = encode_gif(frames, durations, gif, a.width)

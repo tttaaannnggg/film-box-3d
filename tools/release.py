@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
-"""Maintain releases.json (newest first): the nightly "release packs" shown by the viewer (?release=<id>).
+"""Maintain releases.json (newest first): the nightly release packs shown on the drops page (drops/).
 
 Usage:
   tools/release.py add <id> <box id> [<box id> ...] [--title TITLE] [--date YYYY-MM-DD] [--skin NAME]
   tools/release.py rm <id>
   tools/release.py list
-  tools/release.py which <YYYY-MM-DD>      print the rotation skin for that date
+  tools/release.py which <YYYY-MM-DD>      print the pack skin a date gets
+  tools/release.py weeks                   print weeks -> shipment -> days -> release ids / skins
 
 `add` creates or replaces the entry <id>. Box ids must exist in boxes.json. The date defaults to <id> when it
 is a YYYY-MM-DD date, else today; the title defaults to "Release <date>". The carton skin is --skin, else the
-entry's previous skin, else the weekly rotation for the date (SKIN_ROTATION, one step per ISO week counted from
-the launch week); it is always written into the entry, so changing the rotation never repaints past releases.
-Stdlib only.
+entry's previous skin, else the weekly rotation for the date; it is always written into the entry, so changing
+the rotation never repaints past releases.
+
+Weeks (drops/schedule.json, same rules as drops/schedule.js): Monday..Sunday, week 0 = the launch week, which
+starts on the launch day. Pack skins rotate weekly through `rotation`; the week's shipment carton alternates
+through `shippers` (kraft, white). A day without a release is a sealed pack. Stdlib only.
 """
 import argparse
 import datetime
@@ -24,17 +28,44 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASES = os.path.join(ROOT, "releases.json")
 BOXES = os.path.join(ROOT, "boxes.json")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-SKINS = ("kraft", "white", "te", "kodak", "fuji", "ilford", "marathon", "nostromo", "aperture")  # keep in sync with SKINS in release.js
-# weekly carton skin rotation; mirrored as SKIN_ROTATION / ROTATION_EPOCH in release.js (keep in sync)
-SKIN_ROTATION = ("te", "marathon", "kodak", "aperture", "fuji", "nostromo", "white", "ilford", "kraft")
-ROTATION_EPOCH = datetime.date(2026, 12, 14)  # Monday of the launch week (launch: 2026-12-15) = week 0
+SKINS = ("kraft", "white", "te", "kodak", "fuji", "ilford", "marathon", "nostromo", "aperture")  # keep in sync with SKINS in drops/release.js
+with open(os.path.join(ROOT, "drops", "schedule.json")) as _f:
+    SCHEDULE = json.load(_f)
+LAUNCH = datetime.date.fromisoformat(SCHEDULE["launch"])
+EPOCH = LAUNCH - datetime.timedelta(days=LAUNCH.weekday())  # Monday of week 0
+
+
+def week_index(date):
+    d = datetime.date.fromisoformat(date)
+    return (d - datetime.timedelta(days=d.weekday()) - EPOCH).days // 7
 
 
 def rotation_skin(date):
-    """Skin for a YYYY-MM-DD date: weeks (Monday start) since the launch week, cycling through SKIN_ROTATION."""
-    d = datetime.date.fromisoformat(date)
-    week = (d - datetime.timedelta(days=d.weekday()) - ROTATION_EPOCH).days // 7
-    return SKIN_ROTATION[week % len(SKIN_ROTATION)]
+    """Pack skin for a YYYY-MM-DD date: one rotation step per week since the launch week."""
+    rot = SCHEDULE["rotation"]
+    return rot[week_index(date) % len(rot)]
+
+
+def weeks(releases):
+    """[(n, iso week id, shipper skin, pack skin, [(date, release or None, skin)])] up to the newest release."""
+    by_date = {}
+    for r in releases:
+        by_date.setdefault(r["date"], r)
+    last = max([0] + [week_index(r["date"]) for r in releases])
+    out = []
+    for n in range(last + 1):
+        start = EPOCH + datetime.timedelta(days=7 * n)
+        year, wk, _ = start.isocalendar()
+        skin = SCHEDULE["rotation"][n % len(SCHEDULE["rotation"])]
+        days = []
+        for i in range(7):
+            d = start + datetime.timedelta(days=i)
+            if d < LAUNCH:
+                continue
+            r = by_date.get(d.isoformat())
+            days.append((d.isoformat(), r, (r or {}).get("skin", skin)))
+        out.append((n, f"{year}-W{wk:02d}", SCHEDULE["shippers"][n % len(SCHEDULE["shippers"])], skin, days))
+    return out
 
 
 def load():
@@ -75,6 +106,7 @@ def main():
     sub.add_parser("list", help="print releases")
     which = sub.add_parser("which", help="print the rotation skin for a date")
     which.add_argument("date", type=valid_date)
+    sub.add_parser("weeks", help="print weeks, shipments and their days")
     a = ap.parse_args()
 
     if a.cmd == "which":
@@ -84,6 +116,14 @@ def main():
     if a.cmd == "list":
         for r in releases:
             print(f"{r['id']:12} {r['date']}  {len(r['boxes']):3} boxes  {r.get('skin', '-'):9} {r['title']}")
+        return
+    if a.cmd == "weeks":
+        for n, wid, shipper, skin, days in weeks(releases):
+            out = sum(1 for _, r, _ in days if r)
+            print(f"{wid}  week {n}  shipment {shipper}, {len(days)} packs ({skin}): {out} unloaded, {len(days) - out} sealed")
+            for date, r, s in days:
+                wd = datetime.date.fromisoformat(date).strftime("%a")
+                print(f"  {wd} {date}  " + (f"{r['id']:12} {s:9} {len(r['boxes'])} boxes" if r else f"{'(sealed)':12} {s}"))
         return
     if a.cmd == "rm":
         left = [r for r in releases if r["id"] != a.id]

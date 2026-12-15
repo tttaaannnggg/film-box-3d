@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Drops · Film box 3D viewer</title>
+  <link rel="icon" href="data:,">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #e8e6e1; font: 14px/1.4 system-ui, sans-serif; color: #222; }
+    canvas { display: block; touch-action: none; }
+    button { font: inherit; }
+    .card { background: rgba(255,255,255,.86); border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.14); }
+    #hud { position: absolute; left: 12px; top: 12px; max-width: min(420px, calc(100vw - 24px)); box-sizing: border-box;
+           padding: 8px 12px; display: grid; gap: 6px; }
+    #hud .row { display: flex; gap: 8px; align-items: center; min-width: 0; }
+    #up { border: 1px solid #ccc; border-radius: 6px; background: #fff; width: 32px; height: 30px; cursor: pointer; flex: none; }
+    #up[hidden] { display: none; }
+    #title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #credit { color: #555; font-size: 13px; }
+    #credit a { color: #2457a6; }
+    #credit:empty, #ctl[hidden] { display: none; }
+    #play { padding: 4px 10px; }
+    #slider { flex: 1; min-width: 0; }
+    .nav { position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 64px; border: 0; border-radius: 10px;
+           background: rgba(255,255,255,.55); font-size: 34px; line-height: 1; color: #333; cursor: pointer; }
+    .nav:hover { background: rgba(255,255,255,.85); }
+    .nav[disabled] { opacity: .25; cursor: default; }
+    #prev { left: 10px; }
+    #next { right: 10px; }
+    #archive { position: absolute; top: 14px; right: 16px; font-size: 13px; color: #666; text-decoration: none; }
+    #archive:hover { color: #222; }
+    .noui #hud, .noui .nav, .noui #archive { display: none; }
+    @media (max-width: 600px) {
+      #hud { top: auto; bottom: calc(8px + env(safe-area-inset-bottom)); left: 8px; max-width: none; width: calc(100vw - 16px); }
+      .nav { top: auto; bottom: calc(8px + env(safe-area-inset-bottom)); transform: none; display: none; }
+    }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "../vendor/three.module.min.js", "three/addons/": "../vendor/" } }
+  </script>
+</head>
+<body>
+  <div id="hud" class="card">
+    <div class="row">
+      <button id="up" type="button" title="Back (Esc)" aria-label="Back" hidden>↑</button>
+      <span id="title"></span>
+    </div>
+    <div id="credit"></div>
+    <div id="ctl" class="row" hidden>
+      <button id="play" type="button">Play</button>
+      <input id="slider" type="range" min="0" max="1" step="0.001" value="1" aria-label="Open">
+    </div>
+  </div>
+  <button id="prev" class="nav" type="button" aria-label="Previous">‹</button>
+  <button id="next" class="nav" type="button" aria-label="Next">›</button>
+  <a id="archive" href="../">Archive</a>
+  <script type="module" src="./drops.js"></script>
+</body>
+</html>

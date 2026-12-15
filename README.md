@@ -20,11 +20,13 @@ Infrared 750nm (`00036_000`).
 | `tools/shoot.sh` | headless Chrome screenshot of `?box=<id>&fold=<0..1>&az=<deg>[&el=<deg>]` into `shots/` (args: `id fold [az] [el]`; `el` may be negative) |
 | `tools/headless.py` | the one way tools run headless Chrome: a lock file allows ONE instance at a time (little RAM), temp profile removed, process group killed afterwards |
 | `releases.json`, `tools/release.py` | nightly release packs (newest first); `release.py add <id> <box ids...> [--title T] [--date D]`, `rm <id>`, `list` |
-| `tools/release_media.py` | renders a release pack's opening into `shots/release_<id>.gif` (+ `.png` still, `_frames.jpg` sheet, `.mp4` if ffmpeg) |
+| `tools/release_media.py` | renders a release's daily unload (pack out of the shipper, opening) into `shots/release_<id>.gif` (+ `.png` still, `_frames.jpg` sheet, `.mp4` if ffmpeg) |
 | `tools/sheet.py` | labelled contact sheet of images (e.g. `shots/sheet_closed.jpg`) |
 | `tools/dieline.py` | shared: annotation loading/validation, scan loading + deskew, background mask, inside-scan transform |
 | `boxes.json` | generated geometry + metadata consumed by the viewer |
-| `index.html`, `app.js`, `release.js` | viewer (`release.js`: procedural shipping carton for release packs); `vendor/` holds three.js r180 + OrbitControls (MIT) |
+| `index.html`, `app.js` | archive viewer (one film box at a time); `vendor/` holds three.js r180 + OrbitControls (MIT) |
+| `viewer.js` | shared by both pages: renderer/scene/orbit with the underneath lift, render on demand, framing, foldable box model, texture loading |
+| `drops/` | drops page: `drops.js` (browse/inspect), `world.js` (timeline, shipments, packs), `release.js` (procedural cartons, skins), `schedule.js` + `schedule.json` (weeks) |
 | `archive_database.csv` | archive metadata (brand, product, format, ISO, expiry, contributor) |
 
 `assets/` holds the processed box textures the viewer loads (committed so GitHub Pages can serve them); `shots/` is gitignored. See the disclaimer below.
@@ -47,36 +49,47 @@ sheet and the box is framed above it. The camera orbits all the way underneath: 
 floats up off the ground (its shadow fades) so you can look at its bottom; `el` may be negative (`el=-60`
 starts lifted). The scene renders on demand, only when something changes.
 
-## Release packs
+## Drops
 
-Every nightly batch becomes a release pack: `?release=<id>&open=<0..1>&az=&el=` shows a procedural corrugated
-carton (`release.js`: regular slotted container sized by packing the closed boxes print-up in layers; kraft,
-flutes, tape, thermal shipping label, carton marks and micrographics listing the contents, all drawn to
-canvases). Open (or the slider) slits the tape, swings the flaps and flies the boxes out into a display above
-the carton (~2.5 s). Clicking a box opens it in the normal viewer (`?box=<id>&from=<release>`, with a back
-link). The picker lists releases above the boxes. Release mode only fetches that release's textures, downscaled
-to 1024 px. `?ui=0` hides the controls (used by `tools/release_media.py`).
+`drops/` shows the nightly releases. Every week is a **shipment**: one plain master shipper (brown kraft in
+even weeks counted from the launch week, white in odd weeks) holding a **pack** per day of the week (the launch
+week starts on the launch day). Released days' packs stand unloaded on the ground beside it, closed; days not
+released yet are sealed packs inside it that only show their date. All shipments stand along a timeline lane.
+Everything is derived from `releases.json` dates and `drops/schedule.json` (launch date, pack-skin rotation,
+shipper colours); `drops/schedule.js` and `tools/release.py` implement the same rules.
+
+Two modes, repeated at every level: **browse** a row (←/→, the ‹ › buttons, scroll, swipe) and **inspect** the
+focused item (click/tap it, Enter): shipments along the timeline → inspecting one brings it forward and opens
+it, its packs are the new row → inspecting a pack lifts it out to the front and opens it (tape, flaps, film boxes
+fan out above it), its film boxes are the row → inspecting a film box brings it out of the display, with a
+fold slider, credit and "open in archive" (`../?box=<id>`). Back (Esc, ↑, browser back) puts the item back where
+it was. You can orbit/zoom at every level, also from underneath. Sealed packs can be inspected but don't open.
+Only the open pack's film-box textures are loaded (1024 px; full size for an inspected box).
+
+URLs: `drops/` (timeline; `?at=<week>`), `drops/?week=2026-W51[&day=<date>]` (shipment, focused pack),
+`drops/?release=<id>` (pack; a deep link replays its unload from the shipper), `drops/?release=<id>&box=<box id>`,
+`drops/?week=<week>&sealed=<date>`; `t=<0..1>` scrubs a pack's unload + opening deterministically (media frames),
+`az`/`el` set the camera, `ui=0` hides the controls. Relative URLs only, so it works under any subpath.
 
 ### Carton skins and the weekly rotation
 
-Skins (`SKINS` in `release.js`): `kraft` (brown kraft), `white` (white-lined, black print, clear tape), `te`
-(warm grey, black + signal orange), `kodak` (yellow, red + black), `fuji` (green, white print), `ilford` (matte
-black, white print, silver tape), plus fictional-world styles (evoked, no real marks): `marathon` (bone white,
-acid yellow-green blocks, registration crosses, hazard bars, index-number tag label), `nostromo` (dirty pale
-olive, stencil, hazard chevrons, grime, green micro-text), `aperture` (glossy white, thin lines, made-up test
-pictograms, orange + blue). The shipping label stays white (black-on-white tag for `marathon`).
+Skins (`SKINS` in `drops/release.js`): `kraft` (brown kraft), `white` (white-lined, black print, clear tape),
+`te` (warm grey, black + signal orange), `kodak` (yellow, red + black), `fuji` (green, white print), `ilford`
+(matte black, white print, silver tape), plus fictional-world styles (evoked, no real marks): `marathon` (bone
+white, acid yellow-green blocks, registration crosses, hazard bars, tag label with the item count), `nostromo`
+(dirty pale olive, stencil, hazard chevrons, grime, green micro-text), `aperture` (glossy white, thin lines,
+made-up test pictograms, orange + blue). The shipping label stays white.
 
-The skin rotates weekly: `SKIN_ROTATION` in `tools/release.py` = te, marathon, kodak, aperture, fuji, nostromo,
-white, ilford, kraft, one step per ISO week (Monday start) counted from the launch week (2026-12-14..20 = te).
-`release.py add` writes the skin into the entry (`--skin` overrides; re-adding keeps the existing skin), so a
-later change to the rotation never repaints past releases. `release.py which <date>` prints the skin a date
-would get. The viewer uses, in order: `?skin=<name>`, the release's `"skin"`, the same weekly rule (mirrored in
-`release.js`; keep both lists in sync).
+Pack skins rotate weekly through `rotation` in `drops/schedule.json` (te, marathon, kodak, aperture, fuji,
+nostromo, ilford; kraft and white are the shipper colours). `release.py add` writes the skin into the entry
+(`--skin` overrides, any skin; re-adding keeps it), so a later change to the rotation never repaints past
+releases.
 
 ```sh
 python3 tools/release.py add 2026-12-16 00002_000 00008_000 00012_000 00018_000 00036_000   # skin: te (week 0)
 python3 tools/release.py which 2026-12-21                                                   # marathon
-python3 tools/release_media.py 2026-12-16      # serves the repo itself; ~10 s per frame with SwiftShader
+python3 tools/release.py weeks                       # weeks -> shipment -> days -> release ids / skins
+python3 tools/release_media.py 2026-12-16            # serves the repo itself; ~10 s per frame with SwiftShader
 ```
 
 ## Annotation format (`annotations/<id>.json`)

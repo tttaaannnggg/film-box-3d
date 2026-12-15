@@ -1,0 +1,537 @@
+// /drops: browse and inspect, recursively. Rows: shipments along the timeline -> the packs of an inspected
+// shipment -> the film boxes of an inspected (opened) pack. Browsing moves the camera along a row (arrows,
+// ←/→, scroll, swipe); inspecting (click/tap the focused item, Enter) brings the item forward and opens it;
+// back (Esc, ↑, browser back) puts it back where it was. One world: nothing is swapped out.
+import * as THREE from 'three';
+import { BoxModel, clamp01, createStage, loadBoxTextures } from '../viewer.js';
+import { makeSchedule } from './schedule.js';
+import { World } from './world.js';
+
+const params = new URLSearchParams(location.search);
+const PACK_SECONDS = 3.8;  // bring a pack forward (0..0.3) + open it (0.3..1)
+const FOLD_SECONDS = 4.5;
+const smooth = (t) => t * t * (3 - 2 * t);
+const stageT = (t, a, b) => clamp01((t - a) / (b - a));
+
+const ui = Object.fromEntries(['hud', 'up', 'title', 'credit', 'ctl', 'play', 'slider', 'prev', 'next'].map((id) => [id, document.getElementById(id)]));
+if (params.get('ui') === '0') document.body.classList.add('noui'); // clean frames for tools/release_media.py
+const phone = () => matchMedia('(max-width: 600px)').matches;
+const stage = createStage({ reserveBottom: () => (phone() && ui.hud.offsetHeight ? ui.hud.offsetHeight + 16 : 0), groundSize: 600 });
+const { scene, camera, controls, lifted } = stage;
+scene.fog = new THREE.Fog(0xe8e6e1, 40, 200);
+
+const [{ boxes }, { releases }, cfg] = await Promise.all(['../boxes.json', '../releases.json', 'schedule.json']
+  .map((u) => fetch(u).then((r) => r.json())));
+const boxById = new Map(boxes.map((b) => [b.id, b]));
+const schedule = makeSchedule(cfg, releases);
+const world = new World(schedule, boxById, { aniso: stage.aniso });
+lifted.add(world.root);
+const weeks = world.weeks;
+
+// ---------- tweens ----------
+class Tween {
+  constructor(v = 0) {
+    this.value = this.from = this.to = v;
+    this.start = 0;
+    this.dur = 0;
+  }
+  set(to, dur, immediate = false) {
+    this.from = this.value;
+    this.to = to;
+    this.start = performance.now();
+    this.dur = immediate ? 0 : dur;
+    if (immediate) this.value = to;
+  }
+  step(now) {
+    if (this.value === this.to) return false;
+    const k = this.dur ? clamp01((now - this.start) / this.dur) : 1;
+    this.value = this.from + (this.to - this.from) * k;
+    return true;
+  }
+}
+for (const g of weeks) {
+  g.tw = new Tween();
+  for (const p of g.packs) p.tw = new Tween();
+}
+
+// ---------- state ----------
+// depth 0: browse weeks (focus w) · 1: week w inspected, browse its packs (focus p) · 2: pack p inspected,
+// browse its film boxes (focus b, -1 = the whole display) · 3: film box b inspected
+const st = { depth: 0, w: weeks.length - 1, p: 0, b: -1 };
+let scrub = null;      // fractional focus while scrolling a row
+let free = false;      // the user orbited: stop steering the camera until the next move
+let fold = null;       // depth 3: { model, tw } of the inspected film box (fold slider)
+let held = [];         // film boxes brought out of a display: { pack, slot, k } (k tweens back to 0 when put back)
+let packLoad = 0;      // sequence number of film-box texture loads
+const week = () => weeks[st.w];
+const pack = () => week().packs[st.p];
+const rowLength = () => [weeks.length, week().packs.length, pack().obj.slots?.length ?? 0, pack().obj.slots?.length ?? 0][st.depth];
+
+function urlFor() {
+  const q = new URLSearchParams();
+  const p = pack();
+  if (st.depth === 0) {
+    if (st.w !== weeks.length - 1) q.set('at', week().week.id);
+  } else if (st.depth === 1) {
+    q.set('week', week().week.id);
+    q.set('day', p.day.date);
+  } else if (p.sealed) {
+    q.set('week', week().week.id);
+    q.set('sealed', p.day.date);
+  } else {
+    q.set('release', p.release.id);
+    const slot = p.obj.slots[st.b];
+    if (st.depth === 3 && slot) q.set('box', slot.id);
+    else if (slot) q.set('at', slot.id);
+  }
+  if (params.get('ui') === '0') q.set('ui', '0');
+  return `?${q}`;
+}
+
+function parseUrl() {
+  const q = new URLSearchParams(location.search);
+  const n = (k) => (q.has(k) && Number.isFinite(+q.get(k)) ? +q.get(k) : null);
+  const s = { depth: 0, w: weeks.length - 1, p: 0, b: -1, t: n('t'), fold: n('fold'), az: n('az'), el: n('el') };
+  const findWeek = (id) => weeks.findIndex((g) => g.week.id === id);
+  const rel = q.get('release');
+  if (rel) {
+    for (const [wi, g] of weeks.entries()) {
+      const pi = g.packs.findIndex((p) => p.release?.id === rel);
+      if (pi < 0) continue;
+      Object.assign(s, { depth: 2, w: wi, p: pi, replay: !q.get('box') });
+      const slots = g.packs[pi].obj.slots;
+      const bi = slots.findIndex((x) => x.id === (q.get('box') ?? q.get('at')));
+      if (bi >= 0) Object.assign(s, { b: bi, depth: q.get('box') ? 3 : 2 });
+      return s;
+    }
+  }
+  const wi = findWeek(q.get('week') ?? q.get('at'));
+  if (wi >= 0) {
+    s.w = wi;
+    if (q.get('week')) {
+      s.depth = 1;
+      const g = weeks[wi];
+      // ?week=W&t=x: scrub the unload + opening of the week's newest released pack (media frames)
+      if (s.t !== null) {
+        const pi = g.packs.findLastIndex((p) => !p.sealed);
+        if (pi >= 0) Object.assign(s, { depth: 2, p: pi, replay: true });
+      }
+      const date = q.get('sealed') ?? q.get('day');
+      const pi = g.packs.findIndex((p) => p.day.date === date);
+      if (pi >= 0) Object.assign(s, { p: pi, depth: q.get('sealed') ? 2 : 1 });
+      else if (s.depth === 1) s.p = Math.max(0, g.packs.findLastIndex((p) => !p.sealed));
+    }
+  }
+  return s;
+}
+
+// ---------- applying a state ----------
+function packTarget(p) {
+  return p.sealed ? 0.3 : 1;
+}
+
+async function loadPackModels(p) {
+  const seq = ++packLoad;
+  await Promise.all(p.infos.map(async (info, i) => {
+    if (p.obj.slots[i].model) return;
+    try {
+      const [t, ti] = await loadBoxTextures(info, { base: '../', max: 1024 });
+      if (seq !== packLoad && pack() !== p) return [t, ti].forEach((x) => x?.dispose());
+      const m = new BoxModel(info, t, ti, { aniso: stage.aniso, centered: true });
+      m.setFold(1);
+      p.obj.setModel(i, m);
+      stage.invalidate();
+    } catch (e) {
+      console.error(`drops: box ${info.id}`, e);
+    }
+  }));
+}
+
+// full-resolution carton for the pack that is brought forward (the others use small textures)
+function sharpen(p) {
+  if (p.sharp) return;
+  p.sharp = true;
+  const old = p.obj;
+  const fresh = p.make(1);
+  fresh.root.position.copy(old.root.position);
+  fresh.root.quaternion.copy(old.root.quaternion);
+  p.group.root.remove(old.root);
+  old.dispose();
+  p.obj = fresh;
+  p.root = fresh.root;
+  p.root.userData.nav = p;
+  p.group.root.add(p.root);
+}
+
+async function loadFullBox(p, i, foldValue) {
+  const info = p.infos[i];
+  const [t, ti] = await loadBoxTextures(info, { base: '../' });
+  if (st.depth !== 3 || pack() !== p || st.b !== i || !fold) return [t, ti].forEach((x) => x?.dispose());
+  const m = new BoxModel(info, t, ti, { aniso: stage.aniso, centered: true });
+  p.obj.setModel(i, m);
+  m.setFold(foldValue);
+  fold.model = m;
+  stage.invalidate();
+}
+
+// move to state `s` ({ depth, w, p, b, t?, fold? }); immediate: no animation (deep links, media frames)
+function apply(s, { push = false, immediate = false } = {}) {
+  const prevPack = st.depth >= 2 ? pack() : null;
+  Object.assign(st, { depth: s.depth, w: s.w, p: s.p, b: s.b });
+  scrub = null;
+  free = false;
+  for (const [i, g] of weeks.entries()) g.tw.set(st.depth >= 1 && i === st.w ? 1 : 0, 800, immediate);
+  for (const g of weeks) {
+    for (const p of g.packs) {
+      const on = st.depth >= 2 && p === pack();
+      const to = on ? (s.t ?? packTarget(p)) : 0;
+      // replaying the daily unload (deep link / media frames): the pack starts in the shipper; it goes back to its rest
+      if (on && s.replay) p.from = p.slot;
+      else if (!on && p.tw.value >= 0.3) p.from = p.rest;
+      if (p.tw.to === to && !immediate) continue;
+      const dist = Math.abs(to - p.tw.value);
+      p.tw.set(to, (on ? PACK_SECONDS : PACK_SECONDS * 0.35) * 1000 * dist, immediate || (on && s.t !== null));
+    }
+  }
+  const p = st.depth >= 2 ? pack() : null;
+  if (p && p !== prevPack) {
+    sharpen(p);
+    if (!p.sealed) loadPackModels(p);
+  }
+  // film box inspected: brought out of the display, full-resolution textures, fold slider
+  if (fold && (st.depth !== 3 || fold.slot !== st.b || fold.pack !== p)) fold = null;
+  for (const h of held) if (st.depth !== 3 || h.slot !== st.b || h.pack !== p) h.k.set(0, 500, immediate);
+  if (st.depth === 3 && !fold) {
+    const h = held.find((x) => x.pack === p && x.slot === st.b) ?? { pack: p, slot: st.b, k: new Tween(0) };
+    if (!held.includes(h)) held.push(h);
+    h.k.set(1, 600, immediate);
+    fold = { pack: p, slot: st.b, model: p.obj.slots[st.b].model, tw: new Tween(1) };
+    if (s.fold !== null && s.fold !== undefined) fold.tw.set(s.fold, 0, true);
+    loadFullBox(p, st.b, fold.tw.value);
+  }
+  if (!immediate) snapView = null;
+  updateUi();
+  const url = urlFor();
+  if (push) history.pushState(null, '', url);
+  else history.replaceState(history.state, '', url);
+  if (immediate) snapCamera(s);
+  stage.invalidate();
+}
+
+function inspect() {
+  if (st.depth === 0) apply({ ...st, depth: 1, p: Math.max(0, weeks[st.w].packs.findLastIndex((p) => !p.sealed)), b: -1 }, { push: true });
+  else if (st.depth === 1) apply({ ...st, depth: 2, b: -1 }, { push: true });
+  else if (st.depth === 2 && !pack().sealed && pack().tw.value > 0.95) apply({ ...st, depth: 3, b: Math.max(0, st.b) }, { push: true });
+}
+function back() {
+  if (st.depth === 0) return;
+  if (history.state?.drops) history.back();
+  else apply({ ...st, depth: st.depth - 1, b: st.depth === 3 ? st.b : -1 }, { push: false });
+}
+function move(d) {
+  const n = rowLength();
+  if (!n) return;
+  if (st.depth === 0) apply({ ...st, w: clamp(st.w + d, n) });
+  else if (st.depth === 1) apply({ ...st, p: clamp(st.p + d, n) });
+  else if (st.depth === 2) apply({ ...st, b: clamp(st.b < 0 ? (d > 0 ? 0 : n - 1) : st.b + d, n) });
+  else apply({ ...st, b: clamp(st.b + d, n) });
+}
+const clamp = (i, n) => Math.min(n - 1, Math.max(0, i));
+
+// history entries we push are marked so that "back" can pop them instead of stacking new ones
+const pushState = history.pushState.bind(history);
+history.pushState = (_, t, url) => pushState({ drops: true }, t, url);
+addEventListener('popstate', () => apply(parseUrl()));
+
+// ---------- UI ----------
+const el = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
+function credit(b) {
+  const d = el('div', `Scan: ${b.contributor}, `);
+  const src = el('a', 'source scan');
+  src.href = b.source;
+  src.target = '_blank';
+  src.rel = 'noopener';
+  const arch = el('a', 'open in archive');
+  arch.href = `../?box=${encodeURIComponent(b.id)}`;
+  d.append(src, ' · designs © their makers · ', arch);
+  return d;
+}
+function focusedTitle() {
+  if (st.depth === 0) return week().title;
+  if (st.depth === 1) return pack().title;
+  const p = pack();
+  const slot = p.obj.slots?.[st.b];
+  if (!slot) return p.title;
+  const b = boxById.get(slot.id);
+  return `${b.brand} ${b.product}`;
+}
+function updateUi() {
+  ui.title.textContent = focusedTitle();
+  ui.up.hidden = st.depth === 0;
+  const n = rowLength();
+  const i = [st.w, st.p, st.b, st.b][st.depth];
+  ui.prev.disabled = i <= 0;
+  ui.next.disabled = i >= n - 1;
+  const box = st.depth === 3 ? boxById.get(pack().obj.slots[st.b].id) : null;
+  ui.credit.replaceChildren(...(box ? [credit(box)] : []));
+  const p = st.depth >= 2 ? pack() : null;
+  ui.ctl.hidden = !(st.depth === 3 || (p && !p.sealed));
+  ui.slider.setAttribute('aria-label', st.depth === 3 ? 'Fold' : 'Open');
+  syncSlider();
+  stage.resize();
+}
+function syncSlider() {
+  if (st.depth === 3 && fold) ui.slider.value = fold.tw.value;
+  else if (st.depth === 2) ui.slider.value = pack().tw.value;
+  ui.play.textContent = st.depth === 3 ? 'Play' : +ui.slider.value > 0.5 ? 'Close' : 'Open';
+}
+ui.slider.addEventListener('input', () => {
+  const v = +ui.slider.value;
+  if (st.depth === 3 && fold) fold.tw.set(v, 0, true);
+  else if (st.depth === 2) pack().tw.set(v, 0, true);
+  stage.invalidate();
+});
+ui.slider.addEventListener('change', () => history.replaceState(history.state, '', urlFor()));
+ui.play.addEventListener('click', () => {
+  if (st.depth === 3 && fold) {
+    const to = fold.tw.value > 0.5 ? 0 : 1;
+    fold.tw.set(to, FOLD_SECONDS * 1000 * Math.abs(to - fold.tw.value));
+  } else if (st.depth === 2) {
+    const p = pack();
+    const to = p.tw.value > 0.5 ? 0.3 : 1;
+    p.tw.set(to, PACK_SECONDS * 1000 * Math.abs(to - p.tw.value));
+  }
+});
+ui.up.addEventListener('click', back);
+ui.prev.addEventListener('click', () => move(-1));
+ui.next.addEventListener('click', () => move(1));
+addEventListener('keydown', (e) => {
+  if (e.target instanceof HTMLInputElement) return;
+  if (e.key === 'ArrowRight') move(1);
+  else if (e.key === 'ArrowLeft') move(-1);
+  else if (e.key === 'Enter') inspect();
+  else if (e.key === 'Escape' || e.key === 'Backspace' || e.key === 'ArrowUp') back();
+  else return;
+  e.preventDefault();
+});
+controls.addEventListener('start', () => (free = true));
+
+// scroll scrubs along the row (ctrl+wheel / pinch and the film-box level keep the orbit zoom)
+let scrubTimer = 0;
+addEventListener('wheel', (e) => {
+  if (e.ctrlKey || st.depth === 3 || e.target !== stage.renderer.domElement) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const n = rowLength();
+  if (n < 2) return;
+  const cur = scrub ?? Math.max(0, [st.w, st.p, st.b][st.depth]);
+  scrub = Math.min(n - 1, Math.max(0, cur + (e.deltaY + e.deltaX) * 0.004));
+  free = false;
+  stage.invalidate();
+  clearTimeout(scrubTimer);
+  scrubTimer = setTimeout(() => {
+    const i = Math.round(scrub);
+    scrub = null;
+    if (st.depth === 0) apply({ ...st, w: i });
+    else if (st.depth === 1) apply({ ...st, p: i });
+    else apply({ ...st, b: i });
+  }, 180);
+}, { capture: true, passive: false });
+
+// tap / click: the focused item is inspected, another item of the row gets the focus
+const raycaster = new THREE.Raycaster();
+let down = null;
+const canvas = stage.renderer.domElement;
+canvas.addEventListener('pointerdown', (e) => (down = { x: e.clientX, y: e.clientY, t: performance.now() }));
+canvas.addEventListener('pointerup', (e) => {
+  if (!down) return;
+  const dx = e.clientX - down.x, dy = e.clientY - down.y, dt = performance.now() - down.t;
+  // swipe (touch): a quick horizontal flick moves along the row
+  if (e.pointerType === 'touch' && dt < 350 && Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) return move(dx < 0 ? 1 : -1);
+  if (Math.hypot(dx, dy) > 6) return;
+  const r = canvas.getBoundingClientRect();
+  raycaster.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), camera);
+  const hit = pickRow();
+  if (hit === null) return;
+  const cur = [st.w, st.p, st.b, st.b][st.depth];
+  if (hit === cur || st.depth === 3) inspect();
+  else if (st.depth === 0) apply({ ...st, w: hit });
+  else if (st.depth === 1) apply({ ...st, p: hit });
+  else apply({ ...st, b: hit });
+});
+function navOf(o) {
+  for (; o; o = o.parent) if (o.userData.nav) return o.userData.nav;
+  return null;
+}
+function pickRow() {
+  if (st.depth === 0) {
+    const hit = raycaster.intersectObjects(weeks.map((g) => g.root), true)[0];
+    const nav = hit && navOf(hit.object);
+    return nav ? weeks.indexOf(nav.group ?? nav) : null;
+  }
+  if (st.depth === 1) {
+    const g = week();
+    const hit = raycaster.intersectObjects(g.packs.map((p) => p.root), true)[0];
+    const nav = hit && navOf(hit.object);
+    return nav && nav.group === g ? nav.i : null;
+  }
+  const p = pack();
+  if (p.sealed || !p.obj.pick) return null;
+  const i = p.obj.pick(raycaster);
+  return i >= 0 ? i : null;
+}
+
+// ---------- per-frame: positions, camera ----------
+const tmpV = new THREE.Vector3();
+function placePack(p) {
+  const s = p.tw.value;
+  const k = smooth(stageT(s, 0, 0.3));
+  const g = p.group;
+  const from = p.from;
+  const to = g.stagePos;
+  const peak = (from === p.slot ? g.shipper.size.H + p.half.y * 0.4 : 0.8) + 0.4;
+  // arc: up out of the shipper (or off the ground), over, down in front
+  const x = from.x + (to.x - from.x) * k;
+  const z = from.z + (to.z - from.z) * k;
+  const y = from.y + (to.y - from.y) * k + Math.sin(Math.PI * Math.min(1, k * 1.15)) * peak;
+  p.root.position.set(x, Math.max(0, y), z);
+  p.root.rotation.set(0, Math.sin(Math.PI * k) * 0.25, Math.sin(Math.PI * k) * -0.16);
+  if (p.obj.setOpen) {
+    p.obj.setOpen(p.sealed ? 0 : stageT(s, 0.3, 1));
+    // the inspected film box comes forward out of the display, straight on
+    for (const h of held) {
+      if (h.pack !== p) continue;
+      const slot = p.obj.slots[h.slot];
+      const kk = smooth(h.k.value);
+      slot.holder.position.add(tmpV.set(0, 0.2, 2.4).multiplyScalar(kk));
+      slot.holder.quaternion.slerp(new THREE.Quaternion(), kk);
+    }
+  }
+}
+
+// lifted-local bounds of things, for framing
+function worldBox(o, local) {
+  o.updateWorldMatrix(true, false);
+  return local.clone().applyMatrix4(o.matrixWorld).translate(tmpV.set(0, -lifted.position.y, 0));
+}
+function focusBox(i = null) {
+  if (st.depth === 0) {
+    const g = weeks[i ?? st.w];
+    return worldBox(g.root, g.box()).expandByScalar(1.2);
+  }
+  if (st.depth === 1) {
+    // the whole shipment stays in view; the box shrinks towards the focused pack
+    const p = week().packs[i ?? st.p];
+    const all = worldBox(p.group.root, p.group.box());
+    const one = worldBox(p.group.root, p.box()).expandByScalar(1.4);
+    all.min.lerp(one.min, 0.45);
+    all.max.lerp(one.max, 0.45);
+    return all;
+  }
+  const p = pack();
+  const s = p.tw.value;
+  if (st.depth === 2 && (i ?? st.b) < 0) {
+    const b = p.obj.extent ? worldBox(p.root, p.obj.extent(stageT(s, 0.3, 1))) : worldBox(p.root, p.obj.box(false)).expandByScalar(1);
+    if (s < 0.3) b.union(worldBox(p.group.root, new THREE.Box3().setFromCenterAndSize(p.rest.clone().setY(p.half.y / 2), p.half.clone().multiplyScalar(2))));
+    return b;
+  }
+  const slot = p.obj.slots[i ?? st.b];
+  const [w, h, d] = slot.dims;
+  const b = worldBox(slot.holder, new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(w, h, d)));
+  return st.depth === 3 ? b.expandByScalar(0.25) : b.expandByScalar(1.1);
+}
+const VIEW = [{ az: 18, el: 20 }, { az: 20, el: 34 }, { az: 22, el: 18 }, { az: 24, el: 14 }];
+function desiredPose() {
+  const v = { ...VIEW[st.depth] };
+  if (snapView) Object.assign(v, snapView);
+  if (scrub !== null) {
+    const a = Math.floor(scrub), b = Math.min(a + 1, rowLength() - 1), f = scrub - a;
+    const pa = stage.fitPose(focusBox(a), v.az, v.el, 1.08);
+    const pb = stage.fitPose(focusBox(b), v.az, v.el, 1.08);
+    return { target: pa.target.lerp(pb.target, f), position: pa.position.lerp(pb.position, f) };
+  }
+  return stage.fitPose(focusBox(), v.az, v.el, 1.08);
+}
+let snapView = null; // az / el from the URL (screenshots)
+function snapCamera(s) {
+  snapView = s.az !== null || s.el !== null ? { az: s.az ?? VIEW[st.depth].az, el: s.el ?? VIEW[st.depth].el } : null;
+  placeAll(performance.now());
+  const pose = desiredPose();
+  controls.target.copy(pose.target).add(tmpV.set(0, lifted.position.y, 0));
+  camera.position.copy(pose.position).add(tmpV);
+  controls.update();
+  stage.syncLift(true);
+}
+
+function placeAll(now) {
+  let busy = false;
+  for (const g of weeks) {
+    busy = g.tw.step(now) || busy;
+    const k = smooth(g.tw.value);
+    g.root.position.copy(g.home).add(tmpV.set(0, 0, 3.5 * k));
+    g.setLid(k);
+    for (const p of g.packs) {
+      busy = p.tw.step(now) || busy;
+      if (p.tw.value > 0 || p.root.position.distanceToSquared(p.rest) > 1e-8 || p.root.rotation.y !== 0) placePack(p);
+    }
+  }
+  for (const h of held) {
+    busy = h.k.step(now) || busy;
+    placePack(h.pack);
+  }
+  held = held.filter((h) => h.k.value > 0 || h.k.to > 0);
+  if (fold?.tw.step(now)) {
+    busy = true;
+    fold.model?.setFold(fold.tw.value);
+  }
+  // packs that have been put back drop their film boxes (textures)
+  for (const g of weeks) {
+    for (const p of g.packs) {
+      if (p.tw.value === 0 && p.tw.to === 0 && !(st.depth >= 2 && p === pack()) && p.obj.slots?.some((x) => x.model)) p.obj.clearModels();
+    }
+  }
+  return busy;
+}
+
+let last = performance.now();
+stage.liftContent = () => focusBox();
+stage.loop((now) => {
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  let busy = placeAll(now);
+  if (busy && (st.depth >= 2 || fold)) syncSlider();
+  if (!free) {
+    const pose = desiredPose();
+    const a = 1 - Math.exp(-dt / 0.14);
+    const lift = tmpV.set(0, lifted.position.y, 0);
+    const target = pose.target.add(lift);
+    const position = pose.position.add(lift);
+    if (camera.position.distanceTo(position) + controls.target.distanceTo(target) > 1e-3) {
+      camera.position.lerp(position, a);
+      controls.target.lerp(target, a);
+      busy = true;
+    }
+  }
+  // the rest of the row fades into the paper; shadows follow the camera
+  const dist = camera.position.distanceTo(controls.target);
+  scene.fog.near = dist * (st.depth === 0 ? 1.6 : 1.25);
+  scene.fog.far = dist * (st.depth === 0 ? 6 : 3.2);
+  const focus = controls.target.clone().sub(tmpV.set(0, lifted.position.y, 0));
+  const r = Math.min(60, Math.max(6, dist * 0.6));
+  if (focus.distanceTo(shadowAt.focus) > 0.05 || Math.abs(r - shadowAt.r) > 0.1) {
+    stage.setShadowFocus(focus, r);
+    shadowAt.focus.copy(focus);
+    shadowAt.r = r;
+  }
+  return busy;
+});
+const shadowAt = { focus: new THREE.Vector3(1e9, 0, 0), r: 0 };
+
+const initial = parseUrl();
+apply(initial, { immediate: true });
+if (!params.has('t') && initial.depth === 2) {
+  // a deep link to a pack plays its unload / opening
+  const p = pack();
+  p.tw.set(0, 0, true);
+  p.tw.set(packTarget(p), PACK_SECONDS * 1000 * packTarget(p));
+}
