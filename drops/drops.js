@@ -438,9 +438,15 @@ function focusBox(i = null) {
   const p = pack();
   const s = p.tw.value;
   if (st.depth === 2 && (i ?? st.b) < 0) {
-    const b = p.obj.extent ? worldBox(p.root, p.obj.extent(stageT(s, 0.3, 1))) : worldBox(p.root, p.obj.box(false)).expandByScalar(1);
-    if (s < 0.3) b.union(worldBox(p.group.root, new THREE.Box3().setFromCenterAndSize(p.rest.clone().setY(p.half.y / 2), p.half.clone().multiplyScalar(2))));
-    return b;
+    // the way out of the shipper (or off the ground) to the front, widening to the opened display
+    const g = p.group;
+    const at = (pos) => new THREE.Box3().setFromCenterAndSize(pos.clone().setY(pos.y + p.half.y / 2), p.half.clone().multiplyScalar(2));
+    const path = at(p.from).union(at(g.stagePos)).expandByScalar(0.8);
+    const open = (p.obj.extent ? p.obj.extent(stageT(s, 0.3, 1)) : p.obj.box(false).expandByScalar(1)).translate(g.stagePos);
+    const k = smooth(stageT(s, 0.3, 0.75));
+    path.min.lerp(open.min, k);
+    path.max.lerp(open.max, k);
+    return worldBox(g.root, path);
   }
   const slot = p.obj.slots[i ?? st.b];
   const [w, h, d] = slot.dims;
@@ -479,7 +485,7 @@ function placeAll(now) {
     g.setLid(k);
     for (const p of g.packs) {
       busy = p.tw.step(now) || busy;
-      if (p.tw.value > 0 || p.root.position.distanceToSquared(p.rest) > 1e-8 || p.root.rotation.y !== 0) placePack(p);
+      if (p.tw.value > 0 || p.root.position.distanceToSquared(p.from) > 1e-8 || p.root.rotation.y !== 0) placePack(p);
     }
   }
   for (const h of held) {
