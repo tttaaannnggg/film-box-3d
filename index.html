@@ -2,28 +2,51 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Film box 3D viewer</title>
   <link rel="icon" href="data:,">
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; background: #e8e6e1; font: 14px/1.4 system-ui, sans-serif; color: #222; }
-    canvas { display: block; }
-    #ui { position: absolute; top: 12px; left: 12px; padding: 10px 12px; background: rgba(255,255,255,.82); border-radius: 8px;
-          box-shadow: 0 1px 4px rgba(0,0,0,.12); display: grid; gap: 8px; max-width: 360px; }
-    #ui .row { display: flex; gap: 8px; align-items: center; }
-    #ui input[type=range] { flex: 1; }
-    #label .title { font-weight: 600; font-size: 15px; }
-    #label .meta { color: #555; }
+    canvas { display: block; touch-action: none; }
+    button { font: inherit; }
+    .card { background: rgba(255,255,255,.86); border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.14); }
+    #bar { position: absolute; left: 12px; top: 12px; width: min(380px, calc(100vw - 24px)); box-sizing: border-box;
+           padding: 8px 10px; display: grid; gap: 6px; }
+    #bar .row { display: flex; gap: 8px; align-items: center; min-width: 0; }
+    #pick { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: center; text-align: left; padding: 3px 6px;
+            border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer; }
+    #pick img { width: 34px; height: 34px; object-fit: contain; flex: none; }
+    #pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #play { padding: 6px 12px; }
+    #fold { flex: 1; min-width: 0; }
+    #label .meta { color: #555; font-size: 13px; }
     #label a { color: #2457a6; }
+    #picker { position: absolute; inset: 12px; max-width: 720px; margin: 0 auto; display: flex; flex-direction: column;
+              padding: 10px; gap: 8px; z-index: 2; background: rgba(255,255,255,.96); }
+    #picker[hidden] { display: none; }
+    #picker .row { display: flex; gap: 8px; }
+    #q { flex: 1; font: inherit; padding: 6px 8px; border: 1px solid #bbb; border-radius: 6px; min-width: 0; }
+    #grid { overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+    #grid button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 4px; border: 1px solid #ddd;
+                   border-radius: 8px; background: #fff; cursor: pointer; font-size: 12px; line-height: 1.25; }
+    #grid button[aria-current=true] { border-color: #2457a6; box-shadow: 0 0 0 1px #2457a6; }
+    #grid img { width: 72px; height: 72px; object-fit: contain; }
+    #grid b { font-weight: 600; }
+    @media (max-width: 600px) {
+      /* phones: controls in a bottom sheet so the box (framed in the upper part) stays visible */
+      #bar { top: auto; bottom: calc(8px + env(safe-area-inset-bottom)); left: 8px; width: calc(100vw - 16px); }
+      #label .meta.extra { display: none; }
+      #picker { inset: 8px; }
+    }
   </style>
   <script type="importmap">
     { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/" } }
   </script>
 </head>
 <body>
-  <div id="ui">
+  <div id="bar" class="card">
     <div class="row">
-      <select id="box" aria-label="Box"></select>
+      <button id="pick" type="button" aria-haspopup="dialog" aria-label="Choose box"><img alt=""><span></span></button>
       <button id="play" type="button">Play</button>
     </div>
     <div class="row">
@@ -31,6 +54,13 @@
       <input id="fold" type="range" min="0" max="1" step="0.001" value="1">
     </div>
     <div id="label"></div>
+  </div>
+  <div id="picker" class="card" role="dialog" aria-label="Boxes" hidden>
+    <div class="row">
+      <input id="q" type="search" placeholder="Search brand, product, format…" autocomplete="off">
+      <button id="close" type="button">Close</button>
+    </div>
+    <div id="grid"></div>
   </div>
   <script type="module" src="./app.js"></script>
 </body>

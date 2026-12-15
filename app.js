@@ -5,11 +5,11 @@ const params = new URLSearchParams(location.search);
 const num = (k, d) => (params.has(k) && Number.isFinite(+params.get(k)) ? +params.get(k) : d);
 const PLAY_SECONDS = 4.5;
 const INSIDE_COLOR = 0xd8d1c4;
+const deg = THREE.MathUtils.degToRad;
 
 // ---------- scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.appendChild(renderer.domElement);
@@ -32,21 +32,42 @@ ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
 
-const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.01, 100);
+const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 100);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI / 2 - 0.02;
 
-addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight;
+const ui = {
+  bar: document.getElementById('bar'),
+  pick: document.getElementById('pick'),
+  picker: document.getElementById('picker'),
+  q: document.getElementById('q'),
+  grid: document.getElementById('grid'),
+  close: document.getElementById('close'),
+  fold: document.getElementById('fold'),
+  play: document.getElementById('play'),
+  label: document.getElementById('label'),
+};
+
+// On phones the control bar sits at the bottom: shift the projection centre up so the box is framed
+// in the free area above it.
+const reserved = () => (matchMedia('(max-width: 600px)').matches ? ui.bar.offsetHeight + 16 : 0);
+function resize() {
+  const w = innerWidth;
+  const h = innerHeight;
+  const free = Math.max(1, h - reserved());
+  renderer.setSize(w, h);
+  camera.aspect = w / free;
+  camera.setViewOffset(w, free, 0, 0, w, h);
   camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-});
+}
+addEventListener('resize', resize);
+resize();
 
 // ---------- box model ----------
 // Each panel lives in its pivot's frame: the pivot sits on the hinge (midpoint of the parent's
 // edge), the plane extends away from it, printed side +z. Folding = rotating the pivot about
-// the hinge so the panel swings towards its own -z (the inside).
+// the hinge; a positive fold angle swings the panel towards its own -z (the inside).
 const HINGE = {
   top:    { axis: 'x', sign: -1, inward: [0, -1] },
   bottom: { axis: 'x', sign: +1, inward: [0, 1] },
@@ -108,8 +129,11 @@ class BoxModel {
     this.nodes = [];
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
-    const outside = new THREE.MeshStandardMaterial({ map: texture, alphaTest: 0.5, roughness: 0.55, side: THREE.FrontSide, shadowSide: THREE.DoubleSide });
-    const inside = new THREE.MeshStandardMaterial({ color: INSIDE_COLOR, alphaMap: alphaAsLuminance(texture.image), alphaTest: 0.5, roughness: 0.9, side: THREE.BackSide });
+    this.materials = [
+      new THREE.MeshStandardMaterial({ map: texture, alphaTest: 0.5, roughness: 0.55, side: THREE.FrontSide, shadowSide: THREE.DoubleSide }),
+      new THREE.MeshStandardMaterial({ color: INSIDE_COLOR, alphaMap: alphaAsLuminance(texture.image), alphaTest: 0.5, roughness: 0.9, side: THREE.BackSide }),
+    ];
+    const [outside, inside] = this.materials;
     const byId = {};
     for (const p of info.panels) {
       const bounds = panelBounds(p.size, p.hinge);
@@ -132,22 +156,24 @@ class BoxModel {
       byId[p.id] = node;
       this.nodes.push(node);
     }
-    this.stripStage = info.panels.find((p) => p.kind === 'strip' && p.parent)?.stage ?? [0, 1];
+    // the dieline stands up from the ground while the strip wraps
+    this.liftStage = info.panels.find((p) => p.role === 'wall' && p.parent)?.stage ?? [0, 1];
   }
 
   setFold(t) {
     for (const { p, pivot, base } of this.nodes) {
       if (!p.hinge) continue;
-      const k = ease(clamp01((t - p.stage[0]) / (p.stage[1] - p.stage[0])));
+      const k = p.fold ? ease(clamp01((t - p.stage[0]) / (p.stage[1] - p.stage[0]))) : 0;
       const h = HINGE[p.hinge];
       pivot.rotation.set(0, 0, 0);
-      pivot.rotation[h.axis] = h.sign * k * Math.PI / 2;
-      // flaps slide a hair inwards so they tuck inside the end caps without z-fighting
+      pivot.rotation[h.axis] = h.sign * k * deg(p.fold);
+      // flaps slide a hair inwards so they tuck inside caps/walls without z-fighting
       pivot.position.set(base.x + h.inward[0] * p.inset * k, base.y + h.inward[1] * p.inset * k, 0);
     }
-    // flat dieline lies print-up on the ground; the closed box stands on its bottom panel
-    const s = ease(clamp01((t - this.stripStage[0]) / (this.stripStage[1] - this.stripStage[0])));
-    this.root.rotation.set(-Math.PI / 2 * (1 - s), 0, 0);
+    // flat dieline lies print-up on the ground; the closed box stands on whatever wall ends up lowest.
+    // `roll` turns the root panel in its own plane so the front print ends up upright.
+    const s = ease(clamp01((t - this.liftStage[0]) / (this.liftStage[1] - this.liftStage[0])));
+    this.root.rotation.set(-Math.PI / 2 * (1 - s), 0, deg(this.info.roll || 0));
     this.root.position.set(0, 0, 0);
     this.root.updateMatrixWorld(true);
     const bb = new THREE.Box3().setFromObject(this.root);
@@ -159,24 +185,30 @@ class BoxModel {
   bounds() {
     return new THREE.Box3().setFromObject(this.root);
   }
+
+  dispose() {
+    this.root.traverse((o) => o.geometry?.dispose());
+    for (const m of this.materials) {
+      m.map?.dispose();
+      m.alphaMap?.dispose();
+      m.dispose();
+    }
+  }
 }
 
-// ---------- UI ----------
-const ui = {
-  box: document.getElementById('box'),
-  fold: document.getElementById('fold'),
-  play: document.getElementById('play'),
-  label: document.getElementById('label'),
-};
+// ---------- view ----------
 let model = null;
 let anim = null; // { from, to, start }
+let loadSeq = 0;
 const loader = new THREE.TextureLoader();
 
 function frame(azDeg, elDeg) {
   const sphere = model.bounds().getBoundingSphere(new THREE.Sphere());
-  const dist = sphere.radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 1.05;
-  const az = THREE.MathUtils.degToRad(azDeg);
-  const el = THREE.MathUtils.degToRad(elDeg);
+  const vfov = deg(camera.fov);
+  const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
+  const dist = sphere.radius / Math.sin(Math.min(vfov, hfov) / 2) * 1.05;
+  const az = deg(azDeg);
+  const el = deg(elDeg);
   controls.target.copy(sphere.center);
   camera.position.set(
     sphere.center.x + dist * Math.cos(el) * Math.sin(az),
@@ -186,8 +218,25 @@ function frame(azDeg, elDeg) {
   controls.update();
 }
 
+function syncUrl() {
+  if (!model) return;
+  const d = camera.position.clone().sub(controls.target);
+  const q = new URLSearchParams({
+    box: model.info.id,
+    fold: (+ui.fold.value).toFixed(2).replace(/\.?0+$/, '') || '0',
+    az: Math.round(THREE.MathUtils.radToDeg(Math.atan2(d.x, d.z))),
+    el: Math.round(THREE.MathUtils.radToDeg(Math.asin(d.y / d.length()))),
+  });
+  history.replaceState(null, '', `?${q}`);
+}
+controls.addEventListener('end', syncUrl);
+
+const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text });
+const title = (b) => `${b.brand} ${b.product}`;
+
 function setLabel(b) {
-  const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text });
+  ui.pick.querySelector('img').src = b.thumb;
+  ui.pick.querySelector('span').textContent = title(b);
   const link = el('a', '', 'source scan');
   link.href = b.source;
   link.target = '_blank';
@@ -195,31 +244,35 @@ function setLabel(b) {
   const credit = el('div', 'meta', `Scan: ${b.contributor}, Film-Packaging archive — `);
   credit.append(link);
   ui.label.replaceChildren(
-    el('div', 'title', `${b.brand} ${b.product}`),
     el('div', 'meta', `${b.format} · ISO ${b.iso} · ${b.process} · exp. ${b.expiry}`),
     credit,
   );
+  resize(); // bar height may have changed
 }
 
-async function loadBox(info, fold, az, el) {
-  const texture = await loader.loadAsync(info.texture);
+async function loadBox(info, fold, az, elev) {
+  const seq = ++loadSeq;
+  setLabel(info);
+  const texture = await loader.loadAsync(info.texture); // only the selected box's texture is fetched
+  if (seq !== loadSeq) return texture.dispose(); // a newer pick won
   if (model) {
     scene.remove(model.root);
-    model.root.traverse((o) => o.geometry?.dispose());
+    model.dispose();
   }
   model = new BoxModel(info, texture);
   scene.add(model.root);
   anim = null;
   ui.fold.value = fold;
   model.setFold(fold);
-  frame(az, el);
-  setLabel(info);
+  frame(az, elev);
+  syncUrl();
 }
 
 ui.fold.addEventListener('input', () => {
   anim = null;
   model?.setFold(+ui.fold.value);
 });
+ui.fold.addEventListener('change', syncUrl);
 ui.play.addEventListener('click', () => {
   const from = +ui.fold.value;
   anim = { from, to: from > 0.5 ? 0 : 1, start: performance.now() };
@@ -231,16 +284,56 @@ renderer.setAnimationLoop((now) => {
     const t = anim.from + (anim.to - anim.from) * k;
     ui.fold.value = t;
     model.setFold(t);
-    if (k >= 1) anim = null;
+    if (k >= 1) {
+      anim = null;
+      syncUrl();
+    }
   }
   controls.update();
   renderer.render(scene, camera);
 });
 
+// ---------- picker ----------
 const { boxes } = await (await fetch('boxes.json')).json();
-for (const b of boxes) ui.box.append(new Option(`${b.brand} ${b.product} (${b.format})`, b.id));
+const cards = boxes.map((b) => {
+  const btn = el('button', '', '');
+  btn.type = 'button';
+  const img = el('img', '', '');
+  img.loading = 'lazy'; // thumbnails load only once the picker is open
+  img.alt = '';
+  img.dataset.src = b.thumb;
+  btn.append(img, el('b', '', b.brand), el('span', '', b.product), el('span', '', b.format));
+  btn.dataset.search = `${b.brand} ${b.product} ${b.format} ${b.iso} ${b.process} ${b.id}`.toLowerCase();
+  btn.addEventListener('click', () => {
+    closePicker();
+    if (b.id !== model?.info.id) loadBox(b, 1, 35, 22);
+  });
+  ui.grid.append(btn);
+  return { b, btn, img };
+});
+
+function openPicker() {
+  for (const c of cards) {
+    if (!c.img.src) c.img.src = c.img.dataset.src;
+    c.btn.setAttribute('aria-current', c.b.id === model?.info.id);
+  }
+  ui.picker.hidden = false;
+  if (matchMedia('(pointer: fine)').matches) ui.q.focus();
+}
+function closePicker() {
+  ui.picker.hidden = true;
+}
+ui.pick.addEventListener('click', openPicker);
+ui.close.addEventListener('click', closePicker);
+addEventListener('keydown', (e) => e.key === 'Escape' && closePicker());
+ui.q.addEventListener('input', () => {
+  const words = ui.q.value.toLowerCase().split(/\s+/).filter(Boolean);
+  for (const c of cards) c.btn.hidden = !words.every((w) => c.btn.dataset.search.includes(w));
+});
+ui.q.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') cards.find((c) => !c.btn.hidden)?.btn.click();
+});
+
 const initial = boxes.find((b) => b.id === params.get('box')) ?? boxes[0];
-ui.box.value = initial.id;
-ui.box.addEventListener('change', () => loadBox(boxes.find((b) => b.id === ui.box.value), 1, 35, 22));
 const fold0 = clamp01(num('fold', 1));
 await loadBox(initial, fold0, num('az', 35), num('el', 60 - 38 * fold0)); // look down more on a flat dieline
