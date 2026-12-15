@@ -13,12 +13,13 @@ Infrared 750nm (`00036_000`).
 | Path | What |
 | --- | --- |
 | `annotations/<id>.json` | panel tree per box (scan px), see below |
-| `tools/prep.py` | scan → `assets/<id>.webp` (RGBA, background removed), `assets/<id>_thumb.webp`, `boxes.json` |
+| `tools/prep.py` | scan → `assets/<id>.webp` (RGBA, background removed), `assets/<id>_thumb.webp`, `assets/<id>_in.webp` (inside print, if registered), `boxes.json` |
+| `tools/inside.py` | registers the archive's `film_box_inside` scan to the outside scan → `"inside"` in the annotation + check overlay `shots/inside_<id>.jpg` |
 | `tools/detect.py` | proposes a draft panel tree from the scan (deskew, strip + fold lines, caps/flaps) |
 | `tools/overlay.py` | draws an annotation on its scan → `shots/overlay_<id>.jpg` |
-| `tools/shoot.sh` | headless Chrome screenshot of `?box=<id>&fold=<0..1>&az=<deg>` into `shots/` |
+| `tools/shoot.sh` | headless Chrome screenshot of `?box=<id>&fold=<0..1>&az=<deg>[&el=<deg>]` into `shots/` (args: `id fold [az] [el]`) |
 | `tools/sheet.py` | labelled contact sheet of images (e.g. `shots/sheet_closed.jpg`) |
-| `tools/dieline.py` | shared: annotation loading/validation, scan loading + deskew, background mask |
+| `tools/dieline.py` | shared: annotation loading/validation, scan loading + deskew, background mask, inside-scan transform |
 | `boxes.json` | generated geometry + metadata consumed by the viewer |
 | `index.html`, `app.js` | viewer; `vendor/` holds three.js r180 + OrbitControls (MIT) |
 | `archive_database.csv` | archive metadata (brand, product, format, ISO, expiry, contributor) |
@@ -29,13 +30,15 @@ Infrared 750nm (`00036_000`).
 
 ```sh
 export FP_SCANS=/path/to/Film-Packaging/film_packaging/archive    # or pass --scans DIR to each tool
+python3 tools/inside.py                                           # boxes with an inside scan: fit + overlay (once)
 python3 tools/prep.py                                             # all boxes (or: prep.py <id> ...)
 python3 -m http.server 8799 --bind 127.0.0.1                      # any static server, any subpath
 # http://127.0.0.1:8799/?box=00036_000&fold=1&az=35   (fold 0 = flat, 1 = closed; az/el in degrees)
 tools/shoot.sh 00036_000 1 -145                                   # optional headless screenshot
 ```
 
-The viewer only fetches the selected box's texture; thumbnails load when the picker opens. The URL tracks
+The viewer only fetches the selected box's textures (outside, plus inside if it has one); thumbnails load when
+the picker opens. Boxes without an inside texture get a plain card colour on the inside faces. The URL tracks
 `box`, `fold`, `az`, `el`, so any view can be shared. On narrow screens the controls move to a bottom
 sheet and the box is framed above it.
 
@@ -77,6 +80,30 @@ sheet and the box is framed above it.
   for white card on the white scanner bed where the flood fill eats whole panels (use a tight `poly` for flaps).
 - `stage` (`[t0,t1]`) overrides fold timing.
 
+### Inside scan (`"inside"`)
+
+Many archive items also have a `film_box_inside` scan (`<index>_001.jpg`) of the unprinted side, with printed
+instructions, hang-tab backs etc. It is a mirror image of the outside scan at another scale/offset/angle.
+`tools/inside.py <id>` finds it in the CSV, fits the transform and writes it into the annotation (one line):
+
+```json
+"inside": {"file": "00008_001.jpg", "mirror": "x", "scale": 1.51365, "angle": 1.537, "offset": [10652.5, 389.0], "iou": 0.859}
+```
+
+- Transform from outside px (deskewed frame) to inside-scan px: `q = scale · R(angle) · F(mirror) · p + offset`,
+  `F` flips x (`"x"`) or y (`"y"`); `angle` in degrees, counter-clockwise on screen.
+- Auto fit: card masks of both scans (outside: prep's texture alpha; inside: background removal), area/centroid
+  start for each right-angle turn, then a pattern search over scale/angle/offset maximising mask IoU at low resolution.
+  `iou` is the final mask IoU (0.92–0.98 on most of the first 12). It is a lower bound on fit quality: inside scans of white
+  card on a white bed get ragged masks, so always check `shots/inside_<id>.jpg` (top: inside card edge in magenta
+  over the outside scan; bottom: the warped inside scan under the panel outlines — fold lines must line up).
+- Manual override when the auto fit is off: `"inside": {"file": ..., "mirror": "x", "points": [[ox, oy, ix, iy], ...]}`
+  (≥ 3 correspondences: outside px in the deskewed frame, inside-scan px; die-cut notch tips at fold lines work
+  well). `tools/inside.py <id>` then fits a least-squares similarity, prints the worst residual, and stores the
+  result next to the points (re-running refits from the points).
+- `"inside": false` disables it (prep removes a stale `assets/<id>_in.webp`; the viewer falls back to plain card).
+- `tools/inside.py --overlay-only <id>` redraws the overlay from the stored transform.
+
 ## Adding a box
 
 1. Find the `film_box_outside` scan in the archive CSV (`filename` column).
@@ -85,7 +112,9 @@ sheet and the box is framed above it.
    of those, but the strip's side folds (wall ↔ caps/flaps), root, roles and missing flaps needed hand fixes
    on every box. Treat it as a starting grid, not an answer.
 3. `tools/overlay.py <id>` and look at `shots/overlay_<id>.jpg` (`--mask` tints what will be cut away).
-4. `tools/prep.py <id>`, then `tools/shoot.sh <id> 1 35` and `tools/shoot.sh <id> 1 -145`.
+4. If the item has an inside scan: `tools/inside.py <id>` and look at `shots/inside_<id>.jpg`; fix with `points`
+   or set `"inside": false` (see above).
+5. `tools/prep.py <id>`, then `tools/shoot.sh <id> 1 35` and `tools/shoot.sh <id> 1 -145`.
 
 ## Credits / disclaimer
 
