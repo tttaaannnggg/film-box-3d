@@ -130,6 +130,9 @@ python3 tools/release_media.py 2026-12-16            # serves the repo itself; ~
 - `mask` (default true): false makes the panel's rect/`poly` fully opaque, skipping background removal and hull —
   for white card on the white scanner bed where the flood fill eats whole panels (use a tight `poly` for flaps).
 - `stage` (`[t0,t1]`) overrides fold timing.
+- `detached: true`: the panel is a separate piece scanned elsewhere on the sheet (e.g. the glued-on back of a
+  multi-pack): its own `rect` is kept instead of taking the parent's span, then it hangs on `hinge` like any child.
+  Place it so its print reads the way it would if it were cut in one piece with the parent (same span length).
 
 ### Inside scan (`"inside"`)
 

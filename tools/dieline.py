@@ -115,7 +115,9 @@ def normalize(box):
             assert parent in by_id, f"{box['id']}/{pid}: parent {parent} must be listed before it"
             assert p.get("hinge") in HINGES, f"{box['id']}/{pid}: hinge"
             px0, py0, px1, py1 = by_id[parent]["rect"]
-            if p["hinge"] in ("top", "bottom"):
+            if p.get("detached"):  # separate piece placed on this hinge: keeps its own rect (span length must match)
+                pass
+            elif p["hinge"] in ("top", "bottom"):
                 p["rect"] = [px0, y0, px1, y1]
             else:
                 p["rect"] = [x0, py0, x1, py1]
