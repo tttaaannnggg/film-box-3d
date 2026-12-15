@@ -18,9 +18,12 @@ from overlay import font  # noqa: E402
 
 
 def content(im):
-    bg = Image.new("RGB", im.size, im.getpixel((im.width - 2, im.height - 2)))
+    """Crop to the rendered box; the top-left UI card is painted over with the background first."""
+    colour = im.getpixel((im.width - 2, im.height - 2))
+    im = im.copy()
+    ImageDraw.Draw(im).rectangle((0, 0, 400, 145), fill=colour)  # UI card
+    bg = Image.new("RGB", im.size, colour)
     diff = ImageChops.difference(im, bg).convert("L").point(lambda v: 255 if v > 18 else 0)
-    ImageDraw.Draw(diff).rectangle((0, 0, 420, 190), fill=0)  # UI card
     box = diff.getbbox()
     if not box:
         return im
