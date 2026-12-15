@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
-import { ReleasePack } from './release.js';
+import { ReleasePack, rotationSkin } from './release.js';
 
 const params = new URLSearchParams(location.search);
 const PLAY_SECONDS = 4.5;
@@ -441,8 +441,8 @@ async function showRelease(rel, open, az, elev, autoplay = false) {
   let entry = packs.get(rel.id);
   if (!entry) {
     const infos = rel.boxes.map((id) => boxById.get(id)).filter(Boolean);
-    // carton skin: ?skin= overrides the release's own `skin` (default kraft)
-    const skin = params.get('skin') ?? rel.skin ?? 'kraft';
+    // carton skin: ?skin= overrides the release's own `skin`; without one, the same weekly rotation as tools/release.py
+    const skin = params.get('skin') ?? rel.skin ?? rotationSkin(rel.date);
     const p = new ReleasePack(rel, infos.map((b) => ({ ...b, dims: closedDims(b) })), { aniso, skin });
     // only this release's textures are fetched; boxes drop into the carton as they arrive
     const ready = Promise.all(infos.map(async (b, i) => {

@@ -255,6 +255,18 @@ const MARKS = {
     });
   },
 };
+// weekly skin rotation, mirrors SKIN_ROTATION / ROTATION_EPOCH in tools/release.py (keep in sync); used for
+// releases without an explicit "skin" field (the tool always writes one)
+const SKIN_ROTATION = ['te', 'marathon', 'kodak', 'aperture', 'fuji', 'nostromo', 'white', 'ilford', 'kraft'];
+const ROTATION_EPOCH = Date.UTC(2026, 11, 14); // Monday of the launch week = week 0
+export function rotationSkin(date) {
+  const [y, m, d] = date.split('-').map(Number);
+  const t = Date.UTC(y, m - 1, d);
+  const monday = t - ((new Date(t).getUTCDay() + 6) % 7) * 864e5;
+  const week = Math.floor((monday - ROTATION_EPOCH) / (7 * 864e5));
+  return SKIN_ROTATION[((week % SKIN_ROTATION.length) + SKIN_ROTATION.length) % SKIN_ROTATION.length];
+}
+
 // skin of the carton being built; set by the ReleasePack constructor, which generates all textures synchronously
 let skin = SKINS.kraft;
 

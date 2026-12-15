@@ -55,16 +55,27 @@ flutes, tape, thermal shipping label, carton marks and micrographics listing the
 canvases). Open (or the slider) slits the tape, swings the flaps and flies the boxes out into a display above
 the carton (~2.5 s). Clicking a box opens it in the normal viewer (`?box=<id>&from=<release>`, with a back
 link). The picker lists releases above the boxes. Release mode only fetches that release's textures, downscaled
-to 1024 px. `?ui=0` hides the controls (used by `tools/release_media.py`). Carton look: `?skin=<name>` or a
-release's `"skin"` field (`release.py add … --skin NAME`), one of `kraft` (default), `white` (white-lined, black
-print, clear tape), `te` (warm grey, black + signal orange), `kodak` (yellow, red + black), `fuji` (green, white
-print), `ilford` (matte black, white print, silver tape); fictional-world styles (evoked, no real marks):
-`marathon` (bone white, acid yellow-green blocks, registration crosses, hazard bars, index-number tag label),
-`nostromo` (dirty pale olive, stencil, hazard chevrons, grime, green micro-text), `aperture` (glossy white,
-thin lines, made-up test pictograms, orange + blue). The shipping label stays white.
+to 1024 px. `?ui=0` hides the controls (used by `tools/release_media.py`).
+
+### Carton skins and the weekly rotation
+
+Skins (`SKINS` in `release.js`): `kraft` (brown kraft), `white` (white-lined, black print, clear tape), `te`
+(warm grey, black + signal orange), `kodak` (yellow, red + black), `fuji` (green, white print), `ilford` (matte
+black, white print, silver tape), plus fictional-world styles (evoked, no real marks): `marathon` (bone white,
+acid yellow-green blocks, registration crosses, hazard bars, index-number tag label), `nostromo` (dirty pale
+olive, stencil, hazard chevrons, grime, green micro-text), `aperture` (glossy white, thin lines, made-up test
+pictograms, orange + blue). The shipping label stays white (black-on-white tag for `marathon`).
+
+The skin rotates weekly: `SKIN_ROTATION` in `tools/release.py` = te, marathon, kodak, aperture, fuji, nostromo,
+white, ilford, kraft, one step per ISO week (Monday start) counted from the launch week (2026-12-14..20 = te).
+`release.py add` writes the skin into the entry (`--skin` overrides; re-adding keeps the existing skin), so a
+later change to the rotation never repaints past releases. `release.py which <date>` prints the skin a date
+would get. The viewer uses, in order: `?skin=<name>`, the release's `"skin"`, the same weekly rule (mirrored in
+`release.js`; keep both lists in sync).
 
 ```sh
-python3 tools/release.py add 2026-12-16 00002_000 00008_000 00012_000 00018_000 00036_000
+python3 tools/release.py add 2026-12-16 00002_000 00008_000 00012_000 00018_000 00036_000   # skin: te (week 0)
+python3 tools/release.py which 2026-12-21                                                   # marathon
 python3 tools/release_media.py 2026-12-16      # serves the repo itself; ~10 s per frame with SwiftShader
 ```
 
