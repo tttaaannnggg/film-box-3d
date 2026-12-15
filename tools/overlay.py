@@ -3,7 +3,7 @@
 
 Usage: tools/overlay.py [--scans DIR] [--ann FILE] [--mask] [--width PX] ID [ID ...]
 Rect outlines are coloured by role, the hinge edge is drawn thick, labels show id/role/fold.
---ann draws another annotation file (e.g. a detect.py draft); --mask tints the detected scanner bed.
+--ann draws another annotation file (e.g. a detect.py draft); --mask tints what the texture alpha drops.
 """
 import argparse
 import json
@@ -30,9 +30,10 @@ def font(size):
 def draw(box, scans, width, mask=False):
     panels = dl.normalize(box)
     im = dl.open_scan(box, scans)
-    if mask:
-        bg = dl.background_mask(im)
-        im = Image.composite(ImageChops.multiply(im, Image.new("RGB", im.size, (255, 120, 255))), im, bg)
+    if mask:  # tint everything the final texture drops (prep's actual alpha, incl. hull/poly/mask:false)
+        from prep import build_alpha
+        cut = build_alpha(im, panels).point(lambda v: 255 if v < 128 else 0)
+        im = Image.composite(ImageChops.multiply(im, Image.new("RGB", im.size, (255, 120, 255))), im, cut)
     s = width / im.width
     im = im.resize((width, round(im.height * s)), Image.LANCZOS)
     d = ImageDraw.Draw(im)
@@ -67,7 +68,7 @@ def main():
     ap = argparse.ArgumentParser()
     dl.scans_arg(ap)
     ap.add_argument("--ann", help="annotation JSON to draw instead of annotations/<id>.json")
-    ap.add_argument("--mask", action="store_true", help="tint the detected background")
+    ap.add_argument("--mask", action="store_true", help="tint what the texture alpha drops")
     ap.add_argument("--width", type=int, default=1600)
     ap.add_argument("--out", help="output path (single id)")
     ap.add_argument("ids", nargs="+")
