@@ -11,6 +11,7 @@ export const ease = (t) => t * t * (3 - 2 * t);
 export const clamp01 = (t) => Math.min(1, Math.max(0, t));
 const INSIDE_COLOR = 0xd8d1c4;
 const LIFT_EL = 5;   // degrees; ±1° hysteresis
+const INNER_OFFSET = { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 }; // inner layers: depth backstop
 const LIFT_MS = 500;
 // ?debug=1: stats overlay (draw calls, GPU memory, bytes fetched); ?debug=slow: film-box textures arrive 1.5 s
 // late (preview hosts only) to look at the loading state
@@ -19,7 +20,8 @@ const SLOW_MS = DEBUG === 'slow' && isPreview ? 1500 : 0;
 
 // ---------- stage ----------
 // reserveBottom / reserveTop: px of the window covered by UI, so the projection centre sits in the free area.
-export function createStage({ reserveBottom = () => 0, reserveTop = () => 0, groundSize = 40 } = {}) {
+// clip: camera near/far as fractions/multiples of the orbit distance (see fitClip).
+export function createStage({ reserveBottom = () => 0, reserveTop = () => 0, groundSize = 40, clip = { near: 1 / 60, far: 25 } } = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -33,14 +35,12 @@ export function createStage({ reserveBottom = () => 0, reserveTop = () => 0, gro
   sun.position.set(-3, 8, 5);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 20 });
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.01;
   sun.shadow.radius = 4;
   scene.add(sun, sun.target);
 
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(groundSize, groundSize), new THREE.ShadowMaterial({ opacity: 0.16 }));
   ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.004; // a hair under the models' bottoms: never coplanar with them (lift, views from below)
   ground.receiveShadow = true;
   scene.add(ground);
   const GROUND_OPACITY = ground.material.opacity;
@@ -117,13 +117,43 @@ export function createStage({ reserveBottom = () => 0, reserveTop = () => 0, gro
     invalidate();
   }
 
-  // the default shadow frustum covers ±4 units around the origin; bigger or moving scenes re-aim it
+  // The shadow frustum covers a sphere of radius r around `center` (pages fit it to what is on stage). Its size is
+  // quantised and its centre snapped to the shadow map's texel grid, so shadows don't swim or shimmer while the
+  // camera moves; biases scale with the texel size.
+  const lightDir = new THREE.Vector3(-3, 8, 5).normalize();
+  const lightX = new THREE.Vector3(0, 1, 0).cross(lightDir).normalize();
+  const lightY = lightDir.clone().cross(lightX);
+  const shadowAt = { center: new THREE.Vector3(NaN), r: 0 };
   function setShadowFocus(center, r) {
-    Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, far: 5 * r });
-    sun.target.position.copy(center);
-    sun.position.set(-3, 8, 5).multiplyScalar(r / 4).add(center);
+    r = 2 ** (Math.ceil(Math.log2(r) * 4) / 4); // steps of ~19 %
+    const texel = (2 * r) / sun.shadow.mapSize.x;
+    const snap = (v) => Math.round(v / texel) * texel;
+    const c = lightX.clone().multiplyScalar(snap(center.dot(lightX)))
+      .addScaledVector(lightY, snap(center.dot(lightY)))
+      .addScaledVector(lightDir, center.dot(lightDir));
+    if (r === shadowAt.r && c.distanceTo(shadowAt.center) < texel / 2) return;
+    shadowAt.r = r;
+    shadowAt.center.copy(c);
+    Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 0.25 * r, far: 5 * r });
+    sun.target.position.copy(c);
+    sun.position.copy(lightDir).multiplyScalar(2.5 * r).add(c);
+    sun.shadow.normalBias = 2.5 * texel;
+    sun.shadow.bias = -0.0016 / r; // ≈ 0.008 units of depth whatever the frustum's depth range
     sun.shadow.camera.updateProjectionMatrix();
     invalidate();
+  }
+  setShadowFocus(new THREE.Vector3(), 4);
+
+  // Depth range from the framing: near/far follow the orbit distance (a fixed 0.01..3000 leaves the depth buffer
+  // too coarse for the layers of a folded box and for decals on cartons, especially on phones)
+  let clipDist = 0;
+  function fitClip() {
+    const d = camera.position.distanceTo(controls.target);
+    if (Math.abs(d - clipDist) <= clipDist * 0.01) return;
+    clipDist = d;
+    camera.near = Math.max(0.005, d * clip.near);
+    camera.far = d * clip.far;
+    camera.updateProjectionMatrix();
   }
 
   function view() {
@@ -192,11 +222,13 @@ export function createStage({ reserveBottom = () => 0, reserveTop = () => 0, gro
       const lifting = syncLift(false, now);
       if (controls.update() || busy || loading || lifting || dirty) {
         dirty = false;
+        fitClip();
         renderer.render(scene, camera);
       }
     });
   }
-  if (DEBUG === '1') debugOverlay(renderer);
+  if (DEBUG === '1') debugOverlay(renderer, camera);
+  globalThis.__fb3dStage = stage; // for test scripts (tools, frame-diff checks)
 
   return stage;
 }
@@ -242,7 +274,7 @@ function panelGeometry(bounds, [u0, v0, u1, v1]) {
 }
 
 // ---------- debug overlay ----------
-function debugOverlay(renderer) {
+function debugOverlay(renderer, camera) {
   globalThis.__fb3dRenderer = renderer;
   let bytes = 0;
   let requests = 0;
@@ -260,7 +292,8 @@ function debugOverlay(renderer) {
     const { memory: m, render: r } = renderer.info;
     const heap = performance.memory ? `\nJS heap ${(performance.memory.usedJSHeapSize / 1048576).toFixed(1)} MB` : '';
     box.textContent = `draw calls ${r.calls} · triangles ${r.triangles}\ngeometries ${m.geometries} · textures ${m.textures}\n`
-      + `fetched ${(bytes / 1048576).toFixed(2)} MB in ${requests} requests${heap}`;
+      + `fetched ${(bytes / 1048576).toFixed(2)} MB in ${requests} requests${heap}\n`
+      + `clip ${camera.near.toFixed(3)} – ${camera.far.toFixed(0)}`;
   }, 500);
 }
 
@@ -363,38 +396,46 @@ export class BoxModel {
     this.seq = { texture: 0, inside: 0 };
     const reveal = { value: 0 };
     this.fx = [0, 1].map(() => ({ reveal, mix: { value: 1 }, prev: { value: null } }));
-    this.materials = [
-      fleshMaterial({ alphaTest: 0.5, roughness: 0.55, side: THREE.FrontSide, shadowSide: THREE.DoubleSide }, this.fx[0], false),
-      fleshMaterial({ color: INSIDE_COLOR, alphaTest: 0.5, roughness: 0.9, side: THREE.BackSide }, this.fx[1], true),
+    // inner layers (dust/tuck/glue flaps, second caps: inset > 0) get their own materials, pushed back in depth as a
+    // backstop against z-fighting with the panel they tuck under
+    const flesh = (inner) => [
+      fleshMaterial({ alphaTest: 0.5, roughness: 0.55, side: THREE.FrontSide, shadowSide: THREE.DoubleSide, ...(inner && INNER_OFFSET) }, this.fx[0], false),
+      fleshMaterial({ color: INSIDE_COLOR, alphaTest: 0.5, roughness: 0.9, side: THREE.BackSide, ...(inner && INNER_OFFSET) }, this.fx[1], true),
     ];
+    const [outside, back] = flesh(false);
+    const [outsideIn, backIn] = flesh(true);
+    this.outsides = [outside, outsideIn];
+    this.backs = [back, backIn];
+    this.materials = [outside, back, outsideIn, backIn];
     this.wireMaterial = new THREE.ShaderMaterial({
       vertexShader: WIRE_VERTEX, fragmentShader: WIRE_FRAGMENT, transparent: true, depthWrite: false,
       uniforms: { uTime: SHIMMER.time, uMotion: SHIMMER.motion, uOpacity: { value: 1 }, uColor: { value: WIRE_COLOR } },
     });
-    const [outside, inside] = this.materials;
-    this.faces = [];
-    this.wires = [];
+    this.faceOn = false; // textured faces shown
+    this.wireOn = true;  // loading wireframe shown
+    this.closed = false; // fully folded: covered layers aren't drawn
+    // prep spaces the layers 0.004 apart (p.inset); bigger boxes get proportionally more room, so the gap stays
+    // well above the depth buffer's resolution at the distance they are seen from
+    this.insetScale = Math.max(1, 0.75 * Math.max(...info.panels.flatMap((p) => p.size)));
     const byId = {};
     for (const p of info.panels) {
       const bounds = panelBounds(p.size, p.hinge);
       const geo = panelGeometry(bounds, p.uv);
+      const inner = p.inset > 0;
       const pivot = new THREE.Group();
-      const front = new THREE.Mesh(geo, outside);
+      const front = new THREE.Mesh(geo, inner ? outsideIn : outside);
       front.castShadow = true;
       front.receiveShadow = true;
-      const back = new THREE.Mesh(geo, inside);
-      back.receiveShadow = true;
+      const backFace = new THREE.Mesh(geo, inner ? backIn : back);
+      backFace.receiveShadow = true;
       // the panel's outline, sharing the face's vertices (and uvs, for the shimmer)
       const edges = new THREE.BufferGeometry();
       edges.setAttribute('position', geo.attributes.position);
       edges.setAttribute('uv', geo.attributes.uv);
       edges.setIndex([0, 1, 1, 3, 3, 2, 2, 0]);
       const wire = new THREE.LineSegments(edges, this.wireMaterial);
-      front.visible = back.visible = false;
-      pivot.add(front, back, wire);
-      this.faces.push(front, back);
-      this.wires.push(wire);
-      const node = { p, pivot, bounds, base: new THREE.Vector3() };
+      pivot.add(front, backFace, wire);
+      const node = { p, pivot, bounds, base: new THREE.Vector3(), inner, front, back: backFace, wire };
       if (p.parent) {
         const parent = byId[p.parent];
         node.base.set(...edgeMidpoint(parent.bounds, p.hinge), 0);
@@ -405,6 +446,7 @@ export class BoxModel {
       byId[p.id] = node;
       this.nodes.push(node);
     }
+    this.vis();
     // the dieline stands up from the ground while the strip wraps
     this.liftStage = info.panels.find((p) => p.role === 'wall' && p.parent)?.stage ?? [0, 1];
   }
@@ -467,16 +509,17 @@ export class BoxModel {
   }
 
   apply(kind, tex, url) {
-    const [outside, back] = this.materials;
+    const outside = this.outsides[0];
     const now = performance.now();
+    const set = (mats, o) => mats.forEach((m) => Object.assign(m, o, { needsUpdate: true }));
     if (kind === 'texture') {
       const old = outside.map;
-      outside.map = tex;
-      if (!this.cur.inside) back.map = tex; // plain inside colour, cut by the outside's alpha
-      outside.needsUpdate = back.needsUpdate = true;
+      set(this.outsides, { map: tex });
+      if (!this.cur.inside) set(this.backs, { map: tex }); // plain inside colour, cut by the outside's alpha
       if (!old) {
         // first textures: the faces flesh out while the wireframe fades
-        for (const f of this.faces) f.visible = true;
+        this.faceOn = true;
+        this.vis();
         this.revealStart = BoxModel.instant ? now - REVEAL_MS : now;
         this.fx[0].reveal.value = 0;
       } else if (tex) {
@@ -485,16 +528,24 @@ export class BoxModel {
         old.dispose();
       }
     } else {
-      const old = this.cur.inside ? back.map : null;
-      back.map = tex ?? outside.map;
-      back.color.set(tex ? 0xffffff : INSIDE_COLOR);
-      back.defines = tex ? {} : { FB3D_ALPHA_ONLY: '' };
-      back.needsUpdate = true;
+      const old = this.cur.inside ? this.backs[0].map : null;
+      set(this.backs, { map: tex ?? outside.map, defines: tex ? {} : { FB3D_ALPHA_ONLY: '' } });
+      for (const m of this.backs) m.color.set(tex ? 0xffffff : INSIDE_COLOR);
       if (old && tex) this.crossfade(1, old, now);
       else old?.dispose();
     }
     this.cur[kind] = url;
     loading.add(this);
+  }
+
+  // faces once textured, the wireframe while loading; layers that other panels cover when the box is closed are
+  // not drawn at all then (nothing to see, nothing to z-fight)
+  vis() {
+    for (const n of this.nodes) {
+      const show = !(this.closed && n.inner);
+      n.front.visible = n.back.visible = this.faceOn && show;
+      n.wire.visible = this.wireOn && show;
+    }
   }
 
   crossfade(i, old, now) {
@@ -507,14 +558,15 @@ export class BoxModel {
 
   // one frame of the loading look; false once there's nothing left to animate
   step(now) {
-    let busy = this.pending > 0 && this.wires[0].visible && SHIMMER.motion.value > 0;
+    let busy = this.pending > 0 && this.wireOn && SHIMMER.motion.value > 0;
     if (this.revealStart !== undefined) {
       const k = clamp01((now - this.revealStart) / REVEAL_MS);
       this.fx[0].reveal.value = k;
       this.wireMaterial.uniforms.uOpacity.value = 1 - k;
       if (k >= 1) {
         this.revealStart = undefined;
-        for (const w of this.wires) w.visible = false;
+        this.wireOn = false;
+        this.vis();
       } else busy = true;
     }
     for (const fx of this.fx) {
@@ -545,19 +597,26 @@ export class BoxModel {
     const [outside, back] = this.materials;
     outside.map?.dispose();
     if (this.cur.inside) back.map?.dispose();
-    outside.map = back.map = null;
-    back.color.set(INSIDE_COLOR);
-    back.defines = { FB3D_ALPHA_ONLY: '' };
-    outside.needsUpdate = back.needsUpdate = true;
+    for (const m of this.materials) Object.assign(m, { map: null, needsUpdate: true });
+    for (const m of this.backs) {
+      m.color.set(INSIDE_COLOR);
+      m.defines = { FB3D_ALPHA_ONLY: '' };
+    }
     this.cur = { texture: null, inside: null };
     this.revealStart = undefined;
     this.fx[0].reveal.value = 0;
-    for (const f of this.faces) f.visible = false;
-    for (const w of this.wires) w.visible = true;
+    this.faceOn = false;
+    this.wireOn = true;
+    this.vis();
     this.wireMaterial.uniforms.uOpacity.value = 1;
   }
 
   setFold(t) {
+    const closed = t >= 0.999;
+    if (closed !== this.closed) {
+      this.closed = closed;
+      this.vis();
+    }
     for (const { p, pivot, base } of this.nodes) {
       if (!p.hinge) continue;
       const k = p.fold ? ease(clamp01((t - p.stage[0]) / (p.stage[1] - p.stage[0]))) : 0;
@@ -565,7 +624,8 @@ export class BoxModel {
       pivot.rotation.set(0, 0, 0);
       pivot.rotation[h.axis] = h.sign * k * deg(p.fold);
       // flaps slide a hair inwards so they tuck inside caps/walls without z-fighting
-      pivot.position.set(base.x + h.inward[0] * p.inset * k, base.y + h.inward[1] * p.inset * k, 0);
+      const inset = p.inset * this.insetScale * k;
+      pivot.position.set(base.x + h.inward[0] * inset, base.y + h.inward[1] * inset, 0);
     }
     // flat dieline lies print-up on the ground; the closed box stands on whatever wall ends up lowest.
     // `roll` turns the root panel in its own plane so the front print ends up upright.

@@ -24,8 +24,6 @@ const phone = () => matchMedia('(max-width: 600px)').matches;
 const stage = createStage({ reserveBottom: () => (phone() && ui.hud.offsetHeight ? ui.hud.offsetHeight + 16 : 0), groundSize: 600 });
 const { scene, camera, controls, lifted } = stage;
 scene.fog = new THREE.Fog(0xe8e6e1, 40, 200);
-camera.far = 3000; // the timeline is long, and portrait screens put the camera far back
-camera.updateProjectionMatrix();
 
 const [{ boxes }, { releases }, cfg] = await Promise.all(['../boxes.json', '../releases.json', 'schedule.json']
   .map((u) => fetch(u).then((r) => r.json())));
@@ -716,20 +714,20 @@ stage.loop((now) => {
       busy = true;
     }
   }
-  // the rest of the row fades into the paper; shadows follow the camera
+  // the rest of the row fades into the paper
   const dist = camera.position.distanceTo(controls.target);
   scene.fog.near = dist * [1.6, 1.25, 1.05, 1.0][st.depth];
   scene.fog.far = dist * [6, 3.2, 2.4, 2.2][st.depth];
-  const focus = controls.target.clone().sub(tmpV.set(0, lifted.position.y, 0));
-  const r = Math.min(60, Math.max(6, dist * 0.6));
-  if (focus.distanceTo(shadowAt.focus) > 0.05 || Math.abs(r - shadowAt.r) > 0.1) {
-    stage.setShadowFocus(focus, r);
-    shadowAt.focus.copy(focus);
-    shadowAt.r = r;
-  }
+  // shadows cover what is on stage (not the whole view), so the shadow map stays sharp at every level
+  const on = stageBox().getBoundingSphere(new THREE.Sphere());
+  stage.setShadowFocus(on.center, Math.min(80, Math.max(2, on.radius * 1.3, st.depth === 0 ? dist * 0.5 : 0)));
   return busy;
 });
-const shadowAt = { focus: new THREE.Vector3(1e9, 0, 0), r: 0 };
+function stageBox() {
+  if (st.depth === 0) return focusBox();
+  if (st.depth === 1) return worldBox(week().root, week().box());
+  return focusBox(st.depth === 2 ? -1 : null);
+}
 
 const initial = parseUrl();
 apply(initial, { immediate: true });

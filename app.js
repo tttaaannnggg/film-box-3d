@@ -79,6 +79,8 @@ async function loadBox(info, fold, az, elev) {
   ui.fold.value = fold;
   setFold(fold);
   stage.frameSphere(model.bounds(), az, elev);
+  const s = model.bounds().getBoundingSphere(new THREE.Sphere());
+  stage.setShadowFocus(s.center.setY(0), Math.max(4, s.radius * 1.5)); // big boxes: the whole shadow
   stage.syncLift(true);
   syncUrl();
   const m = model;
