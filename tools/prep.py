@@ -94,10 +94,14 @@ def build_alpha(im, panels):
     alpha = alpha.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(3))
     alpha = alpha.filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.MinFilter(3))
     for p in panels:  # white card is where the background fill can leak in
-        if p["hull"]:
+        if p["hull"] and p["mask"]:
             hull_region(alpha, tuple(p["rect"]))
     if any(p["poly"] for p in panels):  # hulls may have spilled over a polygon outline
         alpha = ImageChops.multiply(alpha, keep_mask(panels))
+    # mask:false panels (white card on a white bed, where background removal fails): rect/poly fully opaque
+    unmasked = [p for p in panels if not p["mask"]]
+    if unmasked:
+        alpha = ImageChops.lighter(alpha, keep_mask(unmasked))
     return alpha.filter(ImageFilter.GaussianBlur(0.8))
 
 

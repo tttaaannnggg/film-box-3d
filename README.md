@@ -73,6 +73,8 @@ sheet and the box is framed above it.
   or `"snap": false`.
 - `hull` (default true except walls/hangers): replace the panel's mask with its convex hull (repairs white
   card that the background removal ate into). Set false for concave cuts (notches, hanger holes).
+- `mask` (default true): false makes the panel's rect/`poly` fully opaque, skipping background removal and hull —
+  for white card on the white scanner bed where the flood fill eats whole panels (use a tight `poly` for flaps).
 - `stage` (`[t0,t1]`) overrides fold timing.
 
 ## Adding a box

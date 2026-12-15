@@ -97,6 +97,7 @@ def normalize(box):
         p.setdefault("fold", 0 if role == "hanger" else 90)
         p.setdefault("layer", DEFAULT_LAYER[role])
         p.setdefault("hull", role not in ("wall", "hanger"))
+        p.setdefault("mask", True)
         out.append(p)
         by_id[pid] = p
     _auto_snap(out, by_id)
