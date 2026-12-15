@@ -16,6 +16,7 @@ import http.server
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -95,6 +96,8 @@ def main():
     ap.add_argument("--width", type=int, default=640)
     ap.add_argument("--base", help="viewer URL (default: serve the repo on a free local port)")
     a = ap.parse_args()
+    # a SIGTERM (e.g. from `timeout`) unwinds through headless.screenshot()'s cleanup, which kills Chrome
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     if not shutil.which("google-chrome-stable") and not shutil.which("chromium"):
         sys.exit("google-chrome-stable / chromium not found")
     with open(os.path.join(ROOT, "releases.json")) as f:

@@ -19,6 +19,8 @@ const phone = () => matchMedia('(max-width: 600px)').matches;
 const stage = createStage({ reserveBottom: () => (phone() && ui.hud.offsetHeight ? ui.hud.offsetHeight + 16 : 0), groundSize: 600 });
 const { scene, camera, controls, lifted } = stage;
 scene.fog = new THREE.Fog(0xe8e6e1, 40, 200);
+camera.far = 3000; // the timeline is long, and portrait screens put the camera far back
+camera.updateProjectionMatrix();
 
 const [{ boxes }, { releases }, cfg] = await Promise.all(['../boxes.json', '../releases.json', 'schedule.json']
   .map((u) => fetch(u).then((r) => r.json())));
@@ -60,8 +62,8 @@ for (const g of weeks) {
 const st = { depth: 0, w: weeks.length - 1, p: 0, b: -1 };
 let scrub = null;      // fractional focus while scrolling a row
 let free = false;      // the user orbited: stop steering the camera until the next move
-let fold = null;       // depth 3: { model, tw } of the inspected film box (fold slider)
-let held = [];         // film boxes brought out of a display: { pack, slot, k } (k tweens back to 0 when put back)
+let held = [];         // film boxes brought out of a display: { pack, slot, k, tw } (k: out, tw: fold); tween back when put back
+let fold = null;       // depth 3: the inspected film box's `held` entry (fold slider)
 let packLoad = 0;      // sequence number of film-box texture loads
 const week = () => weeks[st.w];
 const pack = () => week().packs[st.p];
@@ -170,7 +172,6 @@ async function loadFullBox(p, i, foldValue) {
   const m = new BoxModel(info, t, ti, { aniso: stage.aniso, centered: true });
   p.obj.setModel(i, m);
   m.setFold(foldValue);
-  fold.model = m;
   stage.invalidate();
 }
 
@@ -198,14 +199,17 @@ function apply(s, { push = false, immediate = false } = {}) {
     sharpen(p);
     if (!p.sealed) loadPackModels(p);
   }
-  // film box inspected: brought out of the display, full-resolution textures, fold slider
+  // film box inspected: brought out of the display, full-resolution textures, fold slider; put back = refolded
   if (fold && (st.depth !== 3 || fold.slot !== st.b || fold.pack !== p)) fold = null;
-  for (const h of held) if (st.depth !== 3 || h.slot !== st.b || h.pack !== p) h.k.set(0, 500, immediate);
+  for (const h of held) {
+    if (st.depth === 3 && h.slot === st.b && h.pack === p) continue;
+    h.k.set(0, 500, immediate);
+    h.tw.set(1, 500, immediate);
+  }
   if (st.depth === 3 && !fold) {
-    const h = held.find((x) => x.pack === p && x.slot === st.b) ?? { pack: p, slot: st.b, k: new Tween(0) };
-    if (!held.includes(h)) held.push(h);
-    h.k.set(1, 600, immediate);
-    fold = { pack: p, slot: st.b, model: p.obj.slots[st.b].model, tw: new Tween(1) };
+    fold = held.find((x) => x.pack === p && x.slot === st.b) ?? { pack: p, slot: st.b, k: new Tween(0), tw: new Tween(1) };
+    if (!held.includes(fold)) held.push(fold);
+    fold.k.set(1, 600, immediate);
     if (s.fold !== null && s.fold !== undefined) fold.tw.set(s.fold, 0, true);
     loadFullBox(p, st.b, fold.tw.value);
   }
@@ -287,7 +291,10 @@ function syncSlider() {
 }
 ui.slider.addEventListener('input', () => {
   const v = +ui.slider.value;
-  if (st.depth === 3 && fold) fold.tw.set(v, 0, true);
+  if (st.depth === 3 && fold) {
+    fold.tw.set(v, 0, true);
+    fold.pack.obj.slots[fold.slot].model?.setFold(v);
+  }
   else if (st.depth === 2) pack().tw.set(v, 0, true);
   stage.invalidate();
 });
@@ -424,8 +431,8 @@ function focusBox(i = null) {
     const p = week().packs[i ?? st.p];
     const all = worldBox(p.group.root, p.group.box());
     const one = worldBox(p.group.root, p.box()).expandByScalar(1.4);
-    all.min.lerp(one.min, 0.45);
-    all.max.lerp(one.max, 0.45);
+    all.min.lerp(one.min, 0.25);
+    all.max.lerp(one.max, 0.25);
     return all;
   }
   const p = pack();
@@ -438,9 +445,9 @@ function focusBox(i = null) {
   const slot = p.obj.slots[i ?? st.b];
   const [w, h, d] = slot.dims;
   const b = worldBox(slot.holder, new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(w, h, d)));
-  return st.depth === 3 ? b.expandByScalar(0.25) : b.expandByScalar(1.1);
+  return st.depth === 3 ? b.expandByScalar(0.9) : b.expandByScalar(1.1);
 }
-const VIEW = [{ az: 18, el: 20 }, { az: 20, el: 34 }, { az: 22, el: 18 }, { az: 24, el: 14 }];
+const VIEW = [{ az: 18, el: 20 }, { az: 14, el: 55 }, { az: 22, el: 18 }, { az: 24, el: 14 }];
 function desiredPose() {
   const v = { ...VIEW[st.depth] };
   if (snapView) Object.assign(v, snapView);
@@ -450,7 +457,7 @@ function desiredPose() {
     const pb = stage.fitPose(focusBox(b), v.az, v.el, 1.08);
     return { target: pa.target.lerp(pb.target, f), position: pa.position.lerp(pb.position, f) };
   }
-  return stage.fitPose(focusBox(), v.az, v.el, 1.08);
+  return stage.fitPose(focusBox(), v.az, v.el, (st.depth >= 2 ? 1.15 : 1.08) * (phone() ? 1.12 : 1));
 }
 let snapView = null; // az / el from the URL (screenshots)
 function snapCamera(s) {
@@ -477,13 +484,13 @@ function placeAll(now) {
   }
   for (const h of held) {
     busy = h.k.step(now) || busy;
+    if (h.tw.step(now)) {
+      busy = true;
+      h.pack.obj.slots[h.slot].model?.setFold(h.tw.value);
+    }
     placePack(h.pack);
   }
-  held = held.filter((h) => h.k.value > 0 || h.k.to > 0);
-  if (fold?.tw.step(now)) {
-    busy = true;
-    fold.model?.setFold(fold.tw.value);
-  }
+  held = held.filter((h) => h === fold || h.k.value > 0 || h.k.to > 0 || h.tw.value !== h.tw.to);
   // packs that have been put back drop their film boxes (textures)
   for (const g of weeks) {
     for (const p of g.packs) {
@@ -514,8 +521,8 @@ stage.loop((now) => {
   }
   // the rest of the row fades into the paper; shadows follow the camera
   const dist = camera.position.distanceTo(controls.target);
-  scene.fog.near = dist * (st.depth === 0 ? 1.6 : 1.25);
-  scene.fog.far = dist * (st.depth === 0 ? 6 : 3.2);
+  scene.fog.near = dist * [1.6, 1.25, 1.05, 1.0][st.depth];
+  scene.fog.far = dist * [6, 3.2, 2.4, 2.2][st.depth];
   const focus = controls.target.clone().sub(tmpV.set(0, lifted.position.y, 0));
   const r = Math.min(60, Math.max(6, dist * 0.6));
   if (focus.distanceTo(shadowAt.focus) > 0.05 || Math.abs(r - shadowAt.r) > 0.1) {
