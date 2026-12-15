@@ -4,6 +4,7 @@
 Usage: tools/overlay.py [--scans DIR] [--ann FILE] [--mask] [--width PX] ID [ID ...]
 Rect outlines are coloured by role, the hinge edge is drawn thick, labels show id/role/fold.
 --ann draws another annotation file (e.g. a detect.py draft); --mask tints what the texture alpha drops.
+Multi-scan boxes (`scans`) are drawn on prep's atlas: the scans packed side by side or stacked.
 """
 import argparse
 import json
@@ -28,11 +29,11 @@ def font(size):
 
 
 def draw(box, scans, width, mask=False):
-    panels = dl.normalize(box)
-    im = dl.open_scan(box, scans)
+    im, ims, offsets = dl.open_atlas(box, scans)
+    panels = dl.normalize(box, offsets)
     if mask:  # tint everything the final texture drops (prep's actual alpha, incl. hull/poly/mask:false)
-        from prep import build_alpha
-        cut = build_alpha(im, panels).point(lambda v: 255 if v < 128 else 0)
+        from prep import box_alpha
+        cut = box_alpha(ims, offsets, panels, im.size).point(lambda v: 255 if v < 128 else 0)
         im = Image.composite(ImageChops.multiply(im, Image.new("RGB", im.size, (255, 120, 255))), im, cut)
     s = width / im.width
     im = im.resize((width, round(im.height * s)), Image.LANCZOS)

@@ -20,7 +20,8 @@ import dieline as dl  # noqa: E402
 import release  # noqa: E402
 from release import apply_drops  # noqa: E402
 
-OUT_LONG = 2560   # output texture longest side
+OUT_LONG = 2560   # output texture longest side (multi-scan boxes: per scan)
+ATLAS_LONG = 4096  # cap on a multi-scan atlas texture's longest side (WebGL-safe)
 MD_LONG = 1024    # the medium variant (<id>_md.webp): loaded first, and all the viewer needs for small boxes
 INSIDE_QUALITY = 80  # webp quality of the inside texture (same size as the outside one)
 THUMB_LONG = 160
@@ -109,6 +110,17 @@ def build_alpha(im, panels):
     return alpha.filter(ImageFilter.GaussianBlur(0.8))
 
 
+def box_alpha(ims, offsets, panels, size):
+    """Texture alpha in the atlas frame (dl.open_atlas). Each scan is background-masked on its own (own bed
+    colour and border) with its panels moved back into its own frame."""
+    if len(ims) == 1:
+        return build_alpha(ims[0], panels)
+    alpha = Image.new("L", size, 0)
+    for i, (im, off) in enumerate(zip(ims, offsets)):
+        alpha.paste(build_alpha(im, dl.scan_panels(panels, i, offsets)), off)
+    return alpha
+
+
 def load_meta(csv_path, filename):
     with open(csv_path, newline="", encoding="utf-8") as f:
         for row in csv.DictReader(f):
@@ -171,21 +183,47 @@ def write_thumb(rgba, root_rect, scale, roll, path):
     bg.save(path, quality=80)
 
 
-def warp_inside(ins, scans, size, k):
+def warp_inside(ins, scans, size, k, offset=(0, 0)):
     """The inside scan resampled into the outside texture frame (`size` px at k x outside full-res): each pixel
     holds the other side of the same card point, so it shares the outside UVs. Parts of the card the inside
-    scan doesn't cover get the inside card's median colour."""
+    scan doesn't cover get the inside card's median colour. `offset`: the outside scan's place in a multi-scan
+    atlas (the fitted transform is in that scan's own frame)."""
     im = Image.open(os.path.join(scans, ins["file"])).convert("RGB")
     k_src = min(1.0, k / ins["scale"])  # ~1 source px per output px; BOX-shrink first so the warp doesn't alias
     if k_src < 1:
         im = im.resize((round(im.width * k_src), round(im.height * k_src)), Image.BOX)
-    data = dl.warp_data(dl.inside_matrix(ins), k, k_src)
+    m = dl.inside_matrix(ins)
+    if offset != (0, 0):
+        a, b, c, d, e, f = m
+        m = (a, b, c - a * offset[0] - b * offset[1], d, e, f - d * offset[0] - e * offset[1])
+    data = dl.warp_data(m, k, k_src)
     out = im.transform(size, Image.AFFINE, data, Image.BICUBIC)
     valid = Image.new("L", im.size, 255).transform(size, Image.AFFINE, data, Image.NEAREST)
     if valid.getextrema()[0] == 0:
         fill = tuple(round(v) for v in ImageStat.Stat(out, mask=valid).median)
         out = Image.composite(out, Image.new("RGB", size, fill), valid)
     return out
+
+
+def warp_insides(ins, scans, size, k, ims, offsets):
+    """Inside texture of a box: one inside scan, or (`"files"`) one per outside scan of a multi-scan box, each
+    warped with its own transform and kept to its outside scan's region of the atlas."""
+    if "files" not in ins:
+        return warp_inside(ins, scans, size, k)
+    subs = ins["files"]
+    assert len(subs) == len(ims) and all(sub and "scale" in sub for sub in subs), \
+        "inside.files needs a fitted transform per scan, run tools/inside.py"
+    back = None
+    for sub, im, (ox, oy) in zip(subs, ims, offsets):
+        warped = warp_inside(sub, scans, size, k, (ox, oy))
+        if back is None:
+            back = warped
+            continue
+        region = Image.new("L", size, 0)
+        ImageDraw.Draw(region).rectangle((round(ox * k), round(oy * k), round((ox + im.width) * k),
+                                          round((oy + im.height) * k)), fill=255)
+        back.paste(warped, mask=region)
+    return back
 
 
 def merge_boxes(out_path, entries):
@@ -219,25 +257,29 @@ def main():
     for box_id in args.ids or dl.box_ids():
         t0 = time.time()
         box = dl.load_box(box_id)
-        panels = dl.normalize(box)
-        im = dl.open_scan(box, args.scans)
-        alpha = build_alpha(im, panels)
-        s = OUT_LONG / max(im.size)
+        im, ims, offsets = dl.open_atlas(box, args.scans)
+        panels = dl.normalize(box, offsets)
+        alpha = box_alpha(ims, offsets, panels, im.size)
+        # each scan keeps the single-scan resolution (OUT_LONG on its long side), the atlas capped at ATLAS_LONG
+        s = min(OUT_LONG / max(max(i.size) for i in ims), ATLAS_LONG / max(im.size))
         size = (round(im.width * s), round(im.height * s))
         rgba = im.resize(size, Image.LANCZOS)
         rgba.putalpha(alpha.resize(size, Image.LANCZOS))
         tex = f"assets/{box_id}.webp"
         tex_md = f"assets/{box_id}_md.webp"
         thumb = f"assets/{box_id}_thumb.webp"
-        md_size = tuple(round(v * MD_LONG / max(size)) for v in size)
+        # md: MD_LONG on the long side of a scan (single scan: of the texture), so atlases keep per-scan detail
+        md_base = max(size) if len(ims) == 1 else max(max(i.size) for i in ims) * s
+        md_size = tuple(round(v * MD_LONG / md_base) for v in size)
         rgba.save(os.path.join(dl.ROOT, tex), quality=90, method=6)
         rgba.resize(md_size, Image.LANCZOS).save(os.path.join(dl.ROOT, tex_md), quality=90, method=6)
         write_thumb(rgba, panels[0]["rect"], s, box.get("roll", 0), os.path.join(dl.ROOT, thumb))
         inside, ins = f"assets/{box_id}_in.webp", box.get("inside")
         inside_md = f"assets/{box_id}_in_md.webp"
         if ins:
-            assert "scale" in ins, f"{box_id}: inside transform not fitted yet, run tools/inside.py {box_id}"
-            back = warp_inside(ins, args.scans, size, s)
+            assert "scale" in ins or "files" in ins, \
+                f"{box_id}: inside transform not fitted yet, run tools/inside.py {box_id}"
+            back = warp_insides(ins, args.scans, size, s, ims, offsets)
             back.putalpha(rgba.getchannel("A"))
             back.save(os.path.join(dl.ROOT, inside), quality=INSIDE_QUALITY, method=6)
             back.resize(md_size, Image.LANCZOS).save(os.path.join(dl.ROOT, inside_md), quality=INSIDE_QUALITY, method=6)
@@ -251,10 +293,12 @@ def main():
             prev.paste(rgba, mask=rgba.getchannel("A"))
             prev.save(os.path.join(args.debug, f"{box_id}_mask.jpg"), quality=85)
         geo, dims = geometry(panels, im.width, im.height)
-        file = box.get("file", box_id + ".jpg")
+        files = dl.scan_files(box)
+        file = files[0]
         entries[box_id] = {
             "id": box_id,
             "file": file,
+            **({"scans": files} if len(files) > 1 else {}),
             **load_meta(args.csv, file),
             "texture": tex,
             "texture_md": tex_md,

@@ -11,6 +11,9 @@ F = diag(-1, 1) for mirror "x", diag(1, -1) for "y"; angle in degrees, counter-c
 Auto fit: card masks of both scans (outside: prep's texture alpha; inside: background removal), area/centroid start
 for all 4 right-angle turns, then a pattern search maximising mask IoU at two working resolutions.
 Manual: `"points": [[ox, oy, ix, iy], ...]` (>= 3, with `"mirror"`) -> least-squares similarity.
+Multi-scan boxes (`scans`): `"inside": {"files": [{...}, {...}]}`, one inside scan + transform per outside scan, each
+in that outside scan's own deskewed frame (default: the item's film_box_inside rows in CSV order); overlays
+shots/inside_<id>_<n>.jpg.
 `"inside": false` disables it. Stdlib + Pillow only.
 """
 import argparse
@@ -31,14 +34,11 @@ FIT_LONG = (320, 900)   # IoU working resolutions (longest side of the outside m
 IOU_WARN = 0.9          # below this the overlay needs a careful look
 
 
-def find_inside(csv_path, box_id):
-    """First film_box_inside scan of the same archive item, or None."""
+def find_insides(csv_path, box_id):
+    """All film_box_inside scans of the same archive item, in CSV order."""
     idx = str(int(box_id.split("_")[0]))
     with open(csv_path, newline="", encoding="utf-8-sig") as f:
-        for r in csv.DictReader(f):
-            if r["index"] == idx and r["item_type"] == "film_box_inside":
-                return r["filename"]
-    return None
+        return [r["filename"] for r in csv.DictReader(f) if r["index"] == idx and r["item_type"] == "film_box_inside"]
 
 
 def normalise(scale, angle, offset, mirror="x"):
@@ -65,14 +65,23 @@ def fit_points(points, mirror):
     return normalise(abs(a), -math.degrees(cmath.phase(a)), (b.real, b.imag), mirror), res
 
 
-def card_masks(box, scans, inside_file):
-    """Outside card mask (prep alpha, deskewed full-res frame) and inside card mask (bg removal at dl.WORK_LONG)."""
-    out_im = dl.open_scan(box, scans)
-    out_mask = dl.threshold(build_alpha(out_im, dl.normalize(box)), 127)
+def outside_cards(box, scans):
+    """Per outside scan: (deskewed RGB, card mask = prep alpha, panels in that scan's own frame)."""
+    _, ims, offsets = dl.open_atlas(box, scans)
+    panels = dl.normalize(box, offsets)
+    out = []
+    for i, im in enumerate(ims):
+        ps = dl.scan_panels(panels, i, offsets)
+        out.append((im, dl.threshold(build_alpha(im, ps), 127), ps))
+    return out
+
+
+def inside_card(scans, inside_file):
+    """Inside scan RGB and its card mask (bg removal at dl.WORK_LONG)."""
     in_im = Image.open(os.path.join(scans, inside_file)).convert("RGB")
     in_mask = dl.background_mask(in_im, full=False).point(lambda v: 0 if v > 127 else 255)
     in_mask = in_mask.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(3))
-    return out_im, out_mask, in_im, in_mask
+    return in_im, in_mask
 
 
 class Fitter:
@@ -175,7 +184,7 @@ class Fitter:
         return ins, score
 
 
-def draw_overlay(box, out_im, out_mask, in_im, fitter, ins, iou, width=1600):
+def draw_overlay(box, out_im, out_mask, in_im, fitter, ins, iou, panels, width=1600):
     """Top: outside scan with the warped inside card edge (magenta) and the outside card edge (green).
     Bottom: the inside scan warped into the outside frame with the panel outlines."""
     k = width / out_im.width
@@ -194,7 +203,7 @@ def draw_overlay(box, out_im, out_mask, in_im, fitter, ins, iou, width=1600):
     bottom = src.transform(size, Image.AFFINE, dl.warp_data(dl.inside_matrix(ins), k, k_src), Image.BICUBIC,
                            fillcolor=(128, 128, 128))
     d = ImageDraw.Draw(bottom)
-    for p in dl.normalize(box):
+    for p in panels:
         if p["poly"]:
             d.polygon([(x * k, y * k) for x, y in p["poly"]], outline=(255, 0, 0), width=2)
         else:
@@ -223,31 +232,41 @@ def main():
         if cur is False:
             print(f"{box_id}: inside disabled")
             continue
-        file = (cur or {}).get("file") or find_inside(args.csv, box_id)
-        if not file:
-            continue
-        out_im, out_mask, in_im, in_mask = card_masks(box, args.scans, file)
-        fitter = Fitter(out_mask, in_mask, in_im.size)
-        note = ""
-        if args.overlay_only:
-            ins = dict(cur)
-        elif cur and cur.get("points"):
-            ins, res = fit_points(cur["points"], cur.get("mirror", "x"))
-            ins = {"file": file, **ins, "points": cur["points"]}
-            note = f", max point residual {res:.1f} px"
+        n = len(dl.scan_files(box))
+        found = find_insides(args.csv, box_id)
+        if n == 1:
+            subs = [cur or {}]
+            subs[0].setdefault("file", found[0] if found else None)
         else:
-            ins, _ = fitter.auto()
-            ins = {"file": file, **normalise(ins["scale"], ins["angle"], ins["offset"], ins["mirror"])}
-        iou = fitter.iou(ins, FIT_LONG[-1])
-        ins["iou"] = round(iou, 3)
-        box["inside"] = ins
+            subs = (cur or {}).get("files") or [{"file": f} for f in found]
+        if not subs or not all(sub and sub.get("file") for sub in subs):
+            continue
+        assert len(subs) == n, f"{box_id}: inside.files needs one entry per outside scan ({n})"
+        fitted = []
+        for i, (sub, (out_im, out_mask, panels)) in enumerate(zip(subs, outside_cards(box, args.scans))):
+            file = sub["file"]
+            in_im, in_mask = inside_card(args.scans, file)
+            fitter = Fitter(out_mask, in_mask, in_im.size)
+            note = ""
+            if args.overlay_only:
+                ins = dict(sub)
+            elif sub.get("points"):
+                ins, res = fit_points(sub["points"], sub.get("mirror", "x"))
+                ins = {"file": file, **ins, "points": sub["points"]}
+                note = f", max point residual {res:.1f} px"
+            else:
+                ins, _ = fitter.auto()
+                ins = {"file": file, **normalise(ins["scale"], ins["angle"], ins["offset"], ins["mirror"])}
+            iou = fitter.iou(ins, FIT_LONG[-1])
+            ins["iou"] = round(iou, 3)
+            fitted.append(ins)
+            out = os.path.join(dl.ROOT, "shots", f"inside_{box_id}.jpg" if n == 1 else f"inside_{box_id}_{i}.jpg")
+            draw_overlay(box, out_im, out_mask, in_im, fitter, ins, iou, panels).save(out, quality=85)
+            warn = "  <- check overlay" if iou < IOU_WARN else ""
+            print(f"{box_id}{'' if n == 1 else f' scan {i}'}: {file} mirror {ins['mirror']} scale {ins['scale']} "
+                  f"angle {ins['angle']} IoU {iou:.3f}{note} -> {out}{warn}")
         if not args.overlay_only:
-            dl.set_key(box_id, "inside", ins)
-        out = os.path.join(dl.ROOT, "shots", f"inside_{box_id}.jpg")
-        draw_overlay(box, out_im, out_mask, in_im, fitter, ins, iou).save(out, quality=85)
-        warn = "  <- check overlay" if iou < IOU_WARN else ""
-        print(f"{box_id}: {file} mirror {ins['mirror']} scale {ins['scale']} angle {ins['angle']} "
-              f"IoU {iou:.3f}{note} -> {out}{warn}")
+            dl.set_key(box_id, "inside", fitted[0] if n == 1 else {"files": fitted})
 
 
 if __name__ == "__main__":
