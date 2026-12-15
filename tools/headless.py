@@ -17,7 +17,9 @@ import subprocess
 import sys
 import tempfile
 
-LOCK = os.path.join(tempfile.gettempdir(), "film-box-3d-chrome.lock")
+# machine-wide: every job that runs headless Chrome on this machine takes the same lock (here TMPDIR is
+# ~/.hermes/cache/scratch, i.e. /home/mari/.hermes/cache/scratch/film-box-3d-chrome.lock); FB3D_CHROME_LOCK overrides
+LOCK = os.environ.get("FB3D_CHROME_LOCK") or os.path.join(tempfile.gettempdir(), "film-box-3d-chrome.lock")
 CHROME = shutil.which("google-chrome-stable") or shutil.which("google-chrome") or shutil.which("chromium")
 
 

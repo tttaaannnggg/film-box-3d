@@ -1252,7 +1252,7 @@ export class ReleasePack {
 
   // slot index under the ray, only for boxes that are out of the carton
   pick(raycaster) {
-    const targets = this.slots.filter((s) => s.model && s.k > 0.9).map((s) => s.holder);
+    const targets = this.slots.filter((s) => s.model && s.k > 0.9 && s.holder.visible).map((s) => s.holder);
     const hit = raycaster.intersectObjects(targets, true)[0];
     return hit ? hit.object.userData.releaseSlot : -1;
   }
