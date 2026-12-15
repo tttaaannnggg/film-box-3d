@@ -1,0 +1,946 @@
+// Release packs: a procedural corrugated shipping carton (regular slotted container) holding one night's
+// film boxes. `open` 0..1 drives the whole sequence: the tape splits, the four top flaps swing open, then the
+// film boxes rise out and fan out into a display in front of the carton, fronts towards +z.
+import * as THREE from 'three';
+
+const deg = THREE.MathUtils.degToRad;
+const clamp01 = (t) => Math.min(1, Math.max(0, t));
+const smooth = (t) => t * t * (3 - 2 * t);
+const inOut = (t) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
+const outBack = (t, s = 1.6) => 1 + (s + 1) * (t - 1) ** 3 + s * (t - 1) ** 2;
+const stage = (t, a, b) => clamp01((t - a) / (b - a));
+
+const T = 0.07;          // board thickness (world units; a 120 box is ~2.4 long)
+const GAP = 0.035;       // between packed film boxes
+const CLEAR = 0.05;      // film boxes to carton walls / lid
+const FLUTE = 0.15;      // corrugation pitch
+const PPU = 150;         // board texture px per world unit
+const KRAFT = '#b0855a';
+const INK = 'rgba(38,28,22,0.82)';
+
+// seeded PRNG (cyrb-ish hash -> mulberry32) so a release's carton looks the same on every load
+function rng(seed) {
+  let h = 1779033703 ^ seed.length;
+  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 3432918353), h = (h << 13) | (h >>> 19);
+  return () => {
+    h = (h + 0x6d2b79f5) | 0;
+    let t = Math.imul(h ^ (h >>> 15), 1 | h);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function canvas(w, h) {
+  return Object.assign(document.createElement('canvas'), { width: Math.max(2, Math.round(w)), height: Math.max(2, Math.round(h)) });
+}
+
+// ---------- textures ----------
+let tile = null;
+function kraftTile() {
+  if (tile) return tile;
+  const n = 512;
+  const c = canvas(n, n);
+  const ctx = c.getContext('2d');
+  const r = rng('kraft');
+  ctx.fillStyle = KRAFT;
+  ctx.fillRect(0, 0, n, n);
+  const img = ctx.getImageData(0, 0, n, n);
+  const p = img.data;
+  for (let i = 0; i < p.length; i += 4) {
+    const v = (r() - 0.5) * 20;
+    p[i] += v;
+    p[i + 1] += v * 0.9;
+    p[i + 2] += v * 0.75;
+  }
+  ctx.putImageData(img, 0, 0);
+  // fibres, mostly along the paper grain; drawn wrapped so the tile repeats seamlessly
+  for (let i = 0; i < 3200; i++) {
+    const x = r() * n, y = r() * n, len = 3 + r() * 18, a = (r() - 0.5) * 0.8;
+    const dark = r() < 0.6;
+    ctx.strokeStyle = dark ? `rgba(92,58,26,${0.07 + r() * 0.16})` : `rgba(232,200,152,${0.07 + r() * 0.18})`;
+    ctx.lineWidth = 0.5 + r() * 0.9;
+    const dx = Math.cos(a) * len, dy = Math.sin(a) * len;
+    for (const ox of [0, -n]) for (const oy of [0, -n]) {
+      ctx.beginPath();
+      ctx.moveTo(x + ox, y + oy);
+      ctx.quadraticCurveTo(x + ox + dx / 2, y + oy + dy / 2 + (r() - 0.5) * 3, x + ox + dx, y + oy + dy);
+      ctx.stroke();
+    }
+  }
+  for (let i = 0; i < 500; i++) {
+    ctx.fillStyle = `rgba(60,38,18,${0.15 + r() * 0.35})`;
+    ctx.fillRect(r() * n, r() * n, 0.8 + r() * 1.6, 0.8 + r() * 1.2);
+  }
+  return (tile = c);
+}
+
+function finishTexture(c, aniso) {
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = aniso;
+  return t;
+}
+
+// one face of a board panel: kraft, faint flute shadows along `flutes` ('x' | 'y'), darker towards the edges
+function boardTexture(w, h, { inner = false, flutes = 'y', seed = '', print = null, aniso = 1 }) {
+  const s = Math.min(1, 1024 / (Math.max(w, h) * PPU));
+  const ppu = PPU * s;
+  const c = canvas(w * ppu, h * ppu);
+  const ctx = c.getContext('2d');
+  const r = rng(seed);
+  ctx.save();
+  ctx.translate(-r() * 512, -r() * 512);
+  ctx.scale(s, s);
+  ctx.fillStyle = ctx.createPattern(kraftTile(), 'repeat');
+  ctx.fillRect(0, 0, (c.width + 512) / s, (c.height + 512) / s);
+  ctx.restore();
+  if (inner) {
+    ctx.fillStyle = 'rgba(238,214,176,0.22)';
+    ctx.fillRect(0, 0, c.width, c.height);
+  }
+  // the flutes behind the liner show through as faint stripes
+  const pitch = FLUTE * ppu;
+  const along = flutes === 'y' ? c.width : c.height;
+  for (let x = r() * pitch; x < along; x += pitch) {
+    ctx.fillStyle = 'rgba(70,45,20,0.05)';
+    if (flutes === 'y') ctx.fillRect(x, 0, pitch * 0.45, c.height);
+    else ctx.fillRect(0, x, c.width, pitch * 0.45);
+  }
+  const e = Math.min(c.width, c.height, 0.35 * ppu);
+  const edge = (x0, y0, x1, y1) => {
+    const g = ctx.createLinearGradient(x0, y0, x1, y1);
+    g.addColorStop(0, 'rgba(70,40,14,0.32)');
+    g.addColorStop(1, 'rgba(70,40,14,0)');
+    return g;
+  };
+  for (const [g, rect] of [
+    [edge(0, 0, e, 0), [0, 0, e, c.height]],
+    [edge(c.width, 0, c.width - e, 0), [c.width - e, 0, e, c.height]],
+    [edge(0, 0, 0, e), [0, 0, c.width, e]],
+    [edge(0, c.height, 0, c.height - e), [0, c.height - e, c.width, e]],
+  ]) {
+    ctx.fillStyle = g;
+    ctx.fillRect(...rect);
+  }
+  print?.(ctx, c.width, c.height, ppu, r);
+  return finishTexture(c, aniso);
+}
+
+// cut edge of corrugated board: two liners with the fluted medium between, repeating along u
+let fluteCanvas = null;
+function fluteTexture(aniso) {
+  if (!fluteCanvas) {
+    const w = 256, h = 64, period = w / 4;
+    const c = canvas(w, h);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#4a3119';
+    ctx.fillRect(0, 0, w, h);
+    const liner = h * 0.17;
+    ctx.strokeStyle = '#a7794b';
+    ctx.lineWidth = h * 0.09;
+    ctx.beginPath();
+    for (let x = 0; x <= w; x++) {
+      const y = h / 2 + Math.sin((x / period) * Math.PI * 2) * (h / 2 - liner - ctx.lineWidth / 2);
+      x ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    }
+    ctx.stroke();
+    ctx.fillStyle = '#b8895a';
+    ctx.fillRect(0, 0, w, liner);
+    ctx.fillRect(0, h - liner, w, liner);
+    ctx.fillStyle = 'rgba(60,35,12,0.35)';
+    ctx.fillRect(0, liner, w, 1.5);
+    ctx.fillRect(0, h - liner - 1.5, w, 1.5);
+    fluteCanvas = c;
+  }
+  const t = finishTexture(fluteCanvas, aniso);
+  t.wrapS = THREE.RepeatWrapping;
+  return t;
+}
+const FLUTE_TILE = FLUTE * 4;
+
+function stamp(ctx, r, draw) {
+  // rubber-stamp look: draw, then knock random specks out of the ink
+  const c = canvas(ctx.canvas.width, ctx.canvas.height);
+  const s = c.getContext('2d');
+  draw(s);
+  s.globalCompositeOperation = 'destination-out';
+  for (let i = 0; i < c.width * c.height / 90; i++) {
+    s.fillStyle = `rgba(0,0,0,${0.3 + r() * 0.7})`;
+    s.fillRect(r() * c.width, r() * c.height, 1 + r() * 2.5, 1 + r() * 2);
+  }
+  ctx.drawImage(c, 0, 0);
+}
+
+function upArrows(ctx, w, h, ppu, r, { x = 0.5, y = 0.3, size = 0.55, cap = 0.32 } = {}) {
+  const u = Math.min(size * ppu, h * cap);
+  const x0 = w * x, y0 = h * y;
+  stamp(ctx, r, (s) => {
+    s.strokeStyle = INK;
+    s.fillStyle = INK;
+    s.lineWidth = u * 0.06;
+    s.strokeRect(x0 - u * 0.75, y0 - u * 0.55, u * 1.5, u * 1.1);
+    for (const dx of [-0.3, 0.3]) {
+      const x = x0 + dx * u;
+      s.fillRect(x - u * 0.06, y0 - u * 0.2, u * 0.12, u * 0.6);
+      s.beginPath();
+      s.moveTo(x - u * 0.2, y0 - u * 0.15);
+      s.lineTo(x, y0 - u * 0.45);
+      s.lineTo(x + u * 0.2, y0 - u * 0.15);
+      s.closePath();
+      s.fill();
+    }
+    s.font = `bold ${u * 0.22}px system-ui, sans-serif`;
+    s.textAlign = 'center';
+    s.fillText('THIS WAY UP', x0, y0 + u * 0.95);
+  });
+}
+
+function recycleMark(ctx, x0, y0, rad, r) {
+  stamp(ctx, r, (s) => {
+    s.strokeStyle = INK;
+    s.fillStyle = INK;
+    s.lineWidth = rad * 0.16;
+    for (let k = 0; k < 3; k++) {
+      // three chasing arrows on a circle
+      const a0 = -Math.PI / 2 + (k * 2 * Math.PI) / 3 + 0.3;
+      const a1 = a0 + (2 * Math.PI) / 3 - 0.75;
+      s.beginPath();
+      s.arc(x0, y0, rad, a0, a1);
+      s.stroke();
+      const hx = x0 + Math.cos(a1) * rad, hy = y0 + Math.sin(a1) * rad;
+      const tx = -Math.sin(a1), ty = Math.cos(a1), nx = Math.cos(a1), ny = Math.sin(a1);
+      s.beginPath();
+      s.moveTo(hx + tx * rad * 0.45, hy + ty * rad * 0.45);
+      s.lineTo(hx + nx * rad * 0.3, hy + ny * rad * 0.3);
+      s.lineTo(hx - nx * rad * 0.3, hy - ny * rad * 0.3);
+      s.closePath();
+      s.fill();
+    }
+    s.font = `bold ${rad * 0.42}px system-ui, sans-serif`;
+    s.textAlign = 'center';
+    s.textBaseline = 'top';
+    s.fillText('RECYCLABLE', x0, y0 + rad * 1.45);
+  });
+}
+
+// lot / batch code printed on the carton, derived from the release id
+export function lotCode(id) {
+  const r = rng(id + 'lot');
+  const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let s = '';
+  for (let i = 0; i < 6; i++) s += a[Math.floor(r() * a.length)];
+  return `${s.slice(0, 3)}-${s.slice(3)}`;
+}
+
+function certificate(ctx, w, h, ppu, r) {
+  const rad = Math.min(0.7 * ppu, h * 0.3);
+  const x0 = w * 0.28, y0 = h * 0.55;
+  stamp(ctx, r, (s) => {
+    s.strokeStyle = INK;
+    s.fillStyle = INK;
+    s.lineWidth = rad * 0.04;
+    s.beginPath();
+    s.arc(x0, y0, rad, 0, Math.PI * 2);
+    s.stroke();
+    s.beginPath();
+    s.arc(x0, y0, rad * 0.62, 0, Math.PI * 2);
+    s.stroke();
+    s.textAlign = 'center';
+    s.textBaseline = 'middle';
+    s.font = `bold ${rad * 0.15}px system-ui, sans-serif`;
+    const ring = (text, radius, start, dir) => {
+      const step = (dir * 0.95 * Math.PI) / text.length;
+      [...text].forEach((ch, i) => {
+        const a = start + step * (i + 0.5);
+        s.save();
+        s.translate(x0 + Math.cos(a) * radius, y0 + Math.sin(a) * radius);
+        s.rotate(a + (dir > 0 ? -Math.PI / 2 : Math.PI / 2));
+        s.fillText(ch, 0, 0);
+        s.restore();
+      });
+    };
+    ring('BOX CERTIFICATE', rad * 0.81, Math.PI * 1.03, 1);
+    ring('SINGLE WALL · B FLUTE', rad * 0.81, Math.PI * 0.97, -1);
+    s.font = `bold ${rad * 0.12}px system-ui, sans-serif`;
+    s.fillText('BURSTING', x0, y0 - rad * 0.22);
+    s.fillText('TEST', x0, y0 - rad * 0.06);
+    s.font = `bold ${rad * 0.2}px system-ui, sans-serif`;
+    s.fillText('200', x0, y0 + rad * 0.14);
+    s.font = `${rad * 0.1}px system-ui, sans-serif`;
+    s.fillText('LBS PER SQ IN', x0, y0 + rad * 0.33);
+  });
+}
+
+function fragile(ctx, w, h, ppu, r) {
+  const u = Math.min(0.42 * ppu, h * 0.2);
+  stamp(ctx, r, (s) => {
+    s.translate(w * 0.06 + u * 2.6, h * 0.5);
+    s.rotate(deg(-5));
+    s.strokeStyle = 'rgba(176,38,30,0.85)';
+    s.fillStyle = 'rgba(176,38,30,0.85)';
+    s.lineWidth = u * 0.08;
+    s.strokeRect(-u * 2.5, -u * 0.75, u * 5, u * 1.5);
+    s.textAlign = 'center';
+    s.textBaseline = 'middle';
+    s.font = `900 ${u * 0.62}px system-ui, sans-serif`;
+    s.fillText('FRAGILE', 0, -u * 0.18);
+    s.font = `bold ${u * 0.26}px system-ui, sans-serif`;
+    s.fillText('PHOTOGRAPHIC FILM · KEEP COOL', 0, u * 0.42);
+  });
+}
+
+// thermal shipping label, drawn at 2x for crisp text
+function labelTexture(release, count, aniso) {
+  const W = 1200, H = 800;
+  const c = canvas(W, H);
+  const ctx = c.getContext('2d');
+  const r = rng(release.id + 'label');
+  ctx.fillStyle = '#f3f0e8';
+  ctx.fillRect(0, 0, W, H);
+  const mono = (px, weight = 'bold') => `${weight} ${px}px "DejaVu Sans Mono", Menlo, Consolas, monospace`;
+  const sans = (px, weight = 'bold') => `${weight} ${px}px "Arial Narrow", "Roboto Condensed", "DejaVu Sans Condensed", system-ui, sans-serif`;
+  const fit = (text, font, px, maxW) => {
+    for (; px > 10; px -= 2) {
+      ctx.font = font(px);
+      if (ctx.measureText(text).width <= maxW) break;
+    }
+    return px;
+  };
+  ctx.fillStyle = '#161616';
+  ctx.strokeStyle = '#161616';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(24, 24, W - 48, H - 48);
+  // header band
+  ctx.fillRect(24, 24, W - 48, 120);
+  ctx.fillStyle = '#f3f0e8';
+  ctx.textBaseline = 'middle';
+  ctx.font = sans(fit('FILM PACKAGING ARCHIVE', sans, 78, W - 120));
+  ctx.fillText('FILM PACKAGING ARCHIVE', 60, 86);
+  ctx.fillStyle = '#161616';
+  ctx.font = mono(30);
+  ctx.fillText('RELEASE PACK', 60, 186);
+  ctx.textAlign = 'right';
+  ctx.fillText(`${release.date}`, W - 60, 186);
+  ctx.textAlign = 'left';
+  ctx.font = sans(fit(release.title.toUpperCase(), sans, 150, W - 120), 900);
+  ctx.fillText(release.title.toUpperCase(), 56, 296);
+  ctx.fillRect(24, 382, W - 48, 6);
+  ctx.font = mono(64);
+  ctx.fillText(`${count} BOX${count === 1 ? '' : 'ES'}`, 60, 446);
+  ctx.textAlign = 'right';
+  ctx.font = mono(30, 'normal');
+  ctx.fillText('FRAGILE · FILM', W - 60, 432);
+  ctx.fillText('NO X-RAY', W - 60, 470);
+  ctx.textAlign = 'left';
+  ctx.fillRect(24, 508, W - 48, 6);
+  // fake barcode
+  const bx0 = 70, bx1 = W - 70, by = 540, bh = 160;
+  const modules = [];
+  for (let n = 0; n < 200 && modules.reduce((a, b) => a + b, 0) < 190;) modules.push(1 + Math.floor(r() * 3)), n++;
+  const total = modules.reduce((a, b) => a + b, 0);
+  const mw = (bx1 - bx0) / total;
+  let x = bx0;
+  modules.forEach((m, i) => {
+    if (i % 2 === 0) ctx.fillRect(Math.round(x), by, Math.round(m * mw), bh);
+    x += m * mw;
+  });
+  ctx.font = mono(30, 'normal');
+  ctx.textAlign = 'center';
+  const code = `FPA ${release.id.toUpperCase()} ${String(count).padStart(3, '0')}`;
+  ctx.fillText(code.split('').join(' '), W / 2, by + bh + 32);
+  // thermal print: faded streaks and specks
+  ctx.globalCompositeOperation = 'destination-out';
+  for (let i = 0; i < 6; i++) {
+    ctx.fillStyle = `rgba(0,0,0,${0.05 + r() * 0.08})`;
+    ctx.fillRect(0, r() * H, W, 2 + r() * 6);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  const bg = canvas(W, H).getContext('2d');
+  bg.fillStyle = '#f3f0e8';
+  bg.fillRect(0, 0, W, H);
+  bg.drawImage(c, 0, 0);
+  for (let i = 0; i < 1800; i++) {
+    bg.fillStyle = r() < 0.5 ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.35)';
+    bg.fillRect(r() * W, r() * H, 1.5, 1.5);
+  }
+  return finishTexture(bg.canvas, aniso);
+}
+
+// ---------- micrographics: fine print listing the contents ----------
+const MICRO_INK = 'rgba(30,22,16,0.9)';
+const MONO = '"DejaVu Sans Mono", Menlo, Consolas, monospace';
+const COND = '"DejaVu Sans Condensed", "Arial Narrow", "Roboto Condensed", system-ui, sans-serif';
+
+// ink-only canvas (transparent background) of w x h world units at up to `ppu` px per unit, long side <= max px
+function inkCanvas(w, h, ppu, max) {
+  const s = Math.min(ppu, max / w, max / h);
+  const c = canvas(w * s, h * s);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = ctx.strokeStyle = MICRO_INK;
+  return { c, ctx, W: c.width, H: c.height };
+}
+
+const itemName = (it) => `${it.brand} ${it.product}`.toUpperCase();
+export const contentsLine = (items) => items.map(itemName).join('  ·  ') + '  ·  ';
+
+// short format for the packing list: "Instant Pack Film" -> "PACK"
+const shortFormat = (f) => String(f).toUpperCase().split(/\s+/).filter((w) => !['INSTANT', 'FILM'].includes(w)).join(' ').slice(0, 8) || String(f).toUpperCase().slice(0, 8);
+
+// packing list for a side wall: numbered lines (brand/product, format, ISO), two columns past 10 items.
+// w = panel width; the height follows the content, at most maxH. Returns { texture, h }.
+function manifestTexture(release, items, lot, w, maxH, aniso) {
+  const n = items.length;
+  const cols = n > 10 ? 2 : 1;
+  const perCol = Math.ceil(n / cols);
+  const rows = items.map((it, i) => [String(i + 1).padStart(2, '0'), itemName(it), shortFormat(it.format), `ISO ${it.iso}`]);
+  const wName = Math.max(...rows.map((r) => r[1].length), 15);
+  const wFmt = Math.max(...rows.map((r) => r[2].length), 3);
+  const wIso = Math.max(...rows.map((r) => r[3].length));
+  const chars = 3 + wName + 2 + wFmt + 2 + wIso;
+  const lines = perCol + 6.2; // title, sub, rule, column heads, rows, rule, footer
+  // font size in world units: as large as the width allows, then the height follows
+  const probe = canvas(2, 2).getContext('2d');
+  probe.font = `100px ${MONO}`;
+  const emU = probe.measureText('M').width / 100;
+  const padU = w * 0.035, gapU = w * 0.04;
+  const fsU = Math.min((w - 2 * padU - gapU * (cols - 1)) / cols / (chars * emU), (maxH - 2 * padU) / (lines * 1.32));
+  const h = Math.min(maxH, 2 * padU + lines * 1.32 * fsU);
+  const { c, ctx, W, H } = inkCanvas(w, h, 1100, 2048);
+  const px = W / w;
+  const pad = padU * px, gap = gapU * px, fs = fsU * px;
+  const colW = (W - 2 * pad - gap * (cols - 1)) / cols;
+  const em = emU;
+  const lh = fs * 1.32;
+  ctx.lineWidth = Math.max(2, fs * 0.12);
+  ctx.strokeRect(ctx.lineWidth, ctx.lineWidth, W - 2 * ctx.lineWidth, H - 2 * ctx.lineWidth);
+  ctx.textBaseline = 'top';
+  let y = pad;
+  ctx.font = `bold ${fs * 1.25}px ${COND}`;
+  ctx.fillText('PACKING LIST · CONTENTS', pad, y);
+  ctx.textAlign = 'right';
+  ctx.fillText(`REL ${release.id.toUpperCase()}`, W - pad, y);
+  ctx.textAlign = 'left';
+  y += lh * 1.25;
+  ctx.font = `${fs}px ${MONO}`;
+  ctx.fillText(`${n} ITEM${n === 1 ? '' : 'S'} · LOT ${lot} · PACKED ${release.date} · FILM PACKAGING ARCHIVE`, pad, y, W - 2 * pad);
+  y += lh;
+  ctx.fillRect(pad, y + lh * 0.2, W - 2 * pad, Math.max(1.5, fs * 0.08));
+  y += lh * 0.6;
+  const cell = (r, x, yy) => {
+    let cx = x;
+    for (const [text, width] of [[r[0], 3], [r[1], wName + 2], [r[2], wFmt + 2], [r[3], wIso]]) {
+      ctx.fillText(text.length > width ? text.slice(0, width - 1) + '…' : text, cx, yy);
+      cx += width * em * fs;
+    }
+  };
+  for (let k = 0; k < cols; k++) {
+    const x = pad + k * (colW + gap);
+    ctx.font = `bold ${fs}px ${MONO}`;
+    cell(['NO', 'BRAND / PRODUCT', 'FMT', 'ISO'], x, y);
+    ctx.font = `${fs}px ${MONO}`;
+    rows.slice(k * perCol, (k + 1) * perCol).forEach((r, i) => cell(r, x, y + lh * (i + 1.2)));
+    if (k) ctx.fillRect(x - gap / 2, y, Math.max(1, fs * 0.06), lh * (perCol + 1.2));
+  }
+  y += lh * (perCol + 1.5);
+  ctx.fillRect(pad, y, W - 2 * pad, Math.max(1.5, fs * 0.08));
+  y += lh * 0.35;
+  ctx.font = `${fs * 0.8}px ${COND}`;
+  ctx.fillText('SCANS: FILM-PACKAGING ARCHIVE (DEKUNUKEM & CONTRIBUTORS) · BOX DESIGNS © THEIR MAKERS · HANDLE WITH CARE · KEEP DRY · KEEP COOL', pad, y, W - 2 * pad);
+  return { texture: finishTexture(c, aniso), h };
+}
+
+// text repeated along a line from (0, 0) to (len, 0), clipped to a band of height b
+function repeatText(ctx, text, len, b) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, -b / 2, len, b);
+  ctx.clip();
+  const step = ctx.measureText(text).width;
+  for (let x = 0; x < len; x += step) ctx.fillText(text, x, 0);
+  ctx.restore();
+}
+
+// border band of repeated contents text around the shipping label (w x h includes the band of width m)
+function frameBandTexture(text, w, h, m, aniso) {
+  const { c, ctx, W, H } = inkCanvas(w, h, 900, 2048);
+  const b = (m / w) * W;
+  ctx.font = `600 ${b * 0.62}px ${COND}`;
+  ctx.textBaseline = 'middle';
+  for (const [x, y, a, len] of [[b, b / 2, 0, W - 2 * b], [W - b / 2, b, Math.PI / 2, H - 2 * b],
+    [W - b, H - b / 2, Math.PI, W - 2 * b], [b / 2, H - b, -Math.PI / 2, H - 2 * b]]) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(a);
+    repeatText(ctx, text, len, b);
+    ctx.restore();
+  }
+  for (const [x, y] of [[0, 0], [W - b, 0], [0, H - b], [W - b, H - b]]) ctx.fillRect(x + b * 0.2, y + b * 0.2, b * 0.6, b * 0.6);
+  return finishTexture(c, aniso);
+}
+
+// a strip of repeated contents text between two hairlines (flap edges)
+function edgeBandTexture(text, w, h, aniso) {
+  const { c, ctx, W, H } = inkCanvas(w, h, 900, 4096);
+  const rule = Math.max(1, H * 0.06);
+  ctx.fillRect(0, 0, W, rule);
+  ctx.fillRect(0, H - rule, W, rule);
+  ctx.font = `600 ${H * 0.6}px ${COND}`;
+  ctx.textBaseline = 'middle';
+  ctx.translate(0, H / 2);
+  repeatText(ctx, text, W, H);
+  return finishTexture(c, aniso);
+}
+
+function tapeTexture(zigzag, aniso) {
+  const w = 128, h = 256;
+  const c = canvas(w, h);
+  const ctx = c.getContext('2d');
+  const r = rng('tape');
+  ctx.fillStyle = 'rgba(196,150,86,0.78)';
+  ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < 26; i++) {
+    ctx.fillStyle = r() < 0.5 ? 'rgba(255,240,210,0.10)' : 'rgba(110,70,25,0.08)';
+    ctx.fillRect(r() * w, 0, 1 + r() * 3, h); // lengthwise sheen streaks (v runs along the tape)
+  }
+  ctx.fillStyle = 'rgba(120,80,30,0.25)';
+  ctx.fillRect(0, 0, 3, h);
+  ctx.fillRect(w - 3, 0, 3, h);
+  if (zigzag) {
+    // dispenser-cut end at v = 0 (canvas bottom)
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    const teeth = 7;
+    for (let i = 0; i <= teeth * 2; i++) ctx.lineTo((i / (teeth * 2)) * w, h - (i % 2 ? 12 : 2));
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fill();
+  }
+  return finishTexture(c, aniso);
+}
+
+// ---------- geometry ----------
+// A board slab: `thin` = axis index of its thickness, `outer` = sign of the printed side along that axis.
+// Faces across the thickness show the fluted cut edge.
+function slab(size, thin, outer, outerMat, innerMat, edgeMat) {
+  const g = new THREE.BoxGeometry(...size);
+  const pos = g.attributes.position;
+  const uv = g.attributes.uv;
+  const mats = [];
+  for (let f = 0; f < 6; f++) {
+    const axis = f >> 1;
+    const sign = f & 1 ? -1 : 1;
+    if (axis === thin) {
+      mats.push(sign === outer ? outerMat : innerMat);
+      continue;
+    }
+    mats.push(edgeMat);
+    const along = [0, 1, 2].find((a) => a !== thin && a !== axis);
+    for (let i = f * 4; i < f * 4 + 4; i++) {
+      const p = [pos.getX(i), pos.getY(i), pos.getZ(i)];
+      uv.setXY(i, p[along] / FLUTE_TILE, (p[thin] + size[thin] / 2) / size[thin]);
+    }
+  }
+  const m = new THREE.Mesh(g, mats);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  return m;
+}
+
+// ---------- packing ----------
+// Film boxes lie print-up in layers; each layer is shelf-packed (rows across the carton). For every candidate
+// footprint the boxes go, biggest first, into the first layer/row with room. The winner uses the least board
+// with little empty space, and is not much taller than wide (cube-ish, like a real shipping carton).
+// dims: closed film box sizes [w, h, d] standing (x, y, z; front = +z).
+export function packLayout(dims) {
+  const items = dims.map(([w, h, d], i) => ({ i, d, long: Math.max(w, h), short: Math.min(w, h), turned: w < h }))
+    .sort((a, b) => b.long * b.short - a.long * a.short || b.d - a.d);
+  const minSide = Math.max(...items.map((it) => it.short));
+  const maxW = Math.max(...items.map((it) => it.long)) * 3.2;
+  const volume = items.reduce((s, it) => s + it.long * it.short * it.d, 0);
+  let best = null;
+  for (let W = minSide; W <= maxW; W += 0.1) {
+    for (let D = minSide; D <= W + 1e-6; D += 0.1) {
+      const layers = [];
+      let ok = true;
+      for (const it of items) {
+        // long side along x if it fits, else across
+        const opts = [[it.long, it.short, false], [it.short, it.long, true]].filter(([fx, fz]) => fx <= W + 1e-6 && fz <= D + 1e-6);
+        if (!opts.length) { ok = false; break; }
+        let done = false;
+        for (const layer of [...layers, null]) {
+          const L = layer ?? { rows: [], depth: -GAP, thick: 0, items: [] };
+          for (const [fx, fz, rot] of opts) {
+            let row = L.rows.find((r) => r.w + GAP + fx <= W + 1e-6 && fz <= r.d + 1e-6);
+            if (!row && L.depth + GAP + fz <= D + 1e-6) {
+              row = { w: -GAP, d: fz, z: L.depth + GAP, items: [] };
+              L.rows.push(row);
+              L.depth = row.z + fz;
+            }
+            if (!row) continue;
+            row.items.push({ it, fx, fz, x: row.w + GAP, rot });
+            row.w += GAP + fx;
+            L.thick = Math.max(L.thick, it.d);
+            done = true;
+            break;
+          }
+          if (done) {
+            if (!layer) layers.push(L);
+            break;
+          }
+        }
+      }
+      if (!ok) continue;
+      const width = Math.max(...layers.flatMap((L) => L.rows.map((r) => r.w)));
+      const depth = Math.max(...layers.map((L) => L.depth));
+      const H = layers.reduce((s, L) => s + L.thick + GAP, -GAP);
+      const [cw, cd, ch] = [width + 2 * CLEAR, depth + 2 * CLEAR, H + CLEAR];
+      const cost = (2 * (cw * cd + cw * ch + cd * ch) + 0.6 * (cw * cd * ch - volume)) * (1 + 0.6 * Math.max(0, ch / cd - 0.9));
+      if (best && cost >= best.cost) continue;
+      // centre every row across and every layer front to back
+      const placed = [];
+      let y = 0;
+      for (const L of layers) {
+        for (const r of L.rows) {
+          for (const o of r.items) {
+            placed.push({ i: o.it.i, x: o.x + o.fx / 2 - r.w / 2, y: y + o.it.d / 2, z: r.z + r.d / 2 - L.depth / 2, yaw: o.rot !== o.it.turned });
+          }
+        }
+        y += L.thick + GAP;
+      }
+      best = { cost, W: cw, D: cd, H: ch, placed };
+    }
+  }
+  // the carton's long side runs along x
+  if (best.D > best.W) {
+    for (const p of best.placed) [p.x, p.z, p.yaw] = [p.z, -p.x, !p.yaw];
+    [best.W, best.D] = [best.D, best.W];
+  }
+  return best;
+}
+
+// Display after opening: rows of standing boxes, fronts to +z, floating above the open carton like a bouquet
+// coming out of it: shortest row lowest, taller rows above, the whole wall tipped back a little towards the
+// (usually elevated) camera. pack: { top, z } = bottom of the lowest row, z of the display.
+function fanLayout(dims, pack) {
+  const n = dims.length;
+  const GX = 0.3, GY = 0.3;
+  const order = dims.map((d, i) => i).sort((a, b) => dims[a][1] - dims[b][1] || a - b);
+  const width = (ids) => ids.reduce((s, i) => s + dims[i][0], 0) + GX * (ids.length - 1);
+  const height = (ids) => Math.max(...ids.map((i) => dims[i][1]));
+  let best = null;
+  for (let R = 1; R <= n; R++) {
+    // split the height-sorted list into R rows of roughly equal width
+    const target = width(order) / R;
+    const rows = [[]];
+    for (const i of order) {
+      if (rows.at(-1).length && width(rows.at(-1)) + dims[i][0] / 2 > target && rows.length < R) rows.push([]);
+      rows.at(-1).push(i);
+    }
+    const W = Math.max(...rows.map(width));
+    const H = rows.reduce((s, r) => s + height(r) + GY, 0) + pack.top;
+    const score = Math.abs(Math.log(W / H / 1.1)); // display + carton below: roughly as tall as wide
+    if (!best || score < best.score) best = { score, rows };
+  }
+  const out = new Array(n);
+  const tilt = deg(-9);
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt, 0, 0));
+  let y = pack.top;
+  for (const row of best.rows) {
+    // biggest in the middle, then alternating right/left
+    const byW = [...row].sort((a, b) => dims[b][0] - dims[a][0]);
+    const seq = [];
+    byW.forEach((i, k) => (k % 2 ? seq.unshift(i) : seq.push(i)));
+    const rh = height(seq);
+    let x = -width(seq) / 2;
+    for (const i of seq) {
+      const w = dims[i][0];
+      // row centre line; tipping back moves higher rows back
+      const cy = y + rh / 2;
+      out[i] = { pos: new THREE.Vector3(x + w / 2, cy, pack.z + (cy - pack.top) * Math.tan(tilt)), quat: q };
+      x += w + GX;
+    }
+    y += rh + GY;
+  }
+  return out;
+}
+
+// ---------- the pack ----------
+export class ReleasePack {
+  // items: [{ id, dims: [w, h, d], brand, product, format, iso }] in release order
+  constructor(release, items, { aniso = 1 } = {}) {
+    this.release = release;
+    this.items = items;
+    this.root = new THREE.Group();
+    this.disposables = [];
+    const dims = items.map((it) => it.dims);
+    const pack = packLayout(dims);
+    const W = pack.W, D = pack.D, Hin = pack.H;
+    const X = W / 2 + T, Z = D / 2 + T;
+    const top = T + Hin;          // side walls' top edge; minor flaps lie on it, major flaps on those
+    this.size = { W, D, Hin, X, Z, top };
+    const seed = release.id;
+    const tex = (w, h, o) => this.keep(boardTexture(w, h, { aniso, ...o }));
+    const mat = (o) => this.keep(new THREE.MeshStandardMaterial({ roughness: 0.92, ...o }));
+    const edge = mat({ map: this.keep(fluteTexture(aniso)) });
+    const board = (w, h, prints = {}, flutes = 'y') => [
+      mat({ map: tex(w, h, { seed: seed + w + h + 'o', print: prints.outer, flutes }) }),
+      mat({ map: tex(w, h, { seed: seed + w + h + 'i', inner: true, flutes }) }),
+    ];
+
+    // micrographics: ink-only decals with their own high-res canvases (the board textures are too coarse)
+    const lot = (this.lot = lotCode(release.id));
+    const contents = contentsLine(items);
+    const decal = (map, w, h) => {
+      const m = new THREE.Mesh(this.keep(new THREE.PlaneGeometry(w, h)),
+        mat({ map: this.keep(map), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+      m.receiveShadow = true;
+      return m;
+    };
+
+    // walls (front/back one board thicker so the major flaps hinge above the minor ones) and floor
+    const fbH = top + T;
+    const [frontO, frontI] = board(2 * X, fbH, { outer: fragile });
+    const front = slab([2 * X, fbH, T], 2, 1, frontO, frontI, edge);
+    front.position.set(0, fbH / 2, D / 2 + T / 2);
+    const [backO, backI] = board(2 * X, fbH, { outer: certificate });
+    const back = slab([2 * X, fbH, T], 2, -1, backO, backI, edge);
+    back.position.set(0, fbH / 2, -D / 2 - T / 2);
+    // right side wall: packing list under small "this way up" arrows; left: big arrows, recycle mark, lot code
+    const sidePrints = {
+      // arrows sit off-centre: the tape tab covers the middle of the end walls
+      1: (ctx, w, h, ppu, r) => upArrows(ctx, w, h, ppu, r, { x: 0.2, y: 0.13, size: 0.4, cap: 0.17 }),
+      [-1]: (ctx, w, h, ppu, r) => {
+        upArrows(ctx, w, h, ppu, r, { x: 0.25 });
+        const rad = Math.min(0.22 * ppu, h * 0.08);
+        recycleMark(ctx, w * 0.2, h * 0.78, rad, r);
+        stamp(ctx, r, (s) => {
+          s.fillStyle = INK;
+          s.textAlign = 'right';
+          s.font = `bold ${rad * 0.55}px ${MONO}`;
+          s.fillText(`LOT ${lot}`, w * 0.92, h * 0.8);
+          s.font = `${rad * 0.42}px ${MONO}`;
+          s.fillText(`${release.date} · ${items.length} PCS`, w * 0.92, h * 0.8 + rad * 0.6);
+        });
+      },
+    };
+    const sides = [1, -1].map((s) => {
+      const [o, i] = board(D, top, { outer: sidePrints[s] });
+      const m = slab([T, top, D], 0, s, o, i, edge);
+      m.position.set(s * (W / 2 + T / 2), top / 2, 0);
+      return m;
+    });
+    const mw = D * 0.86;
+    const { texture: manifestTex, h: mh } = manifestTexture(release, items, lot, mw, Math.min(top * 0.6, mw * 0.8), aniso);
+    const manifest = decal(manifestTex, mw, mh);
+    manifest.rotation.y = Math.PI / 2;
+    manifest.position.set(X + 0.003, top * 0.36, 0); // centre of the area below the arrows
+    this.root.add(manifest);
+    const [floorO, floorI] = board(W, D, {}, 'x');
+    const floor = slab([W, T, D], 1, -1, floorO, floorI, edge);
+    floor.position.set(0, T / 2, 0);
+    this.root.add(front, back, ...sides, floor);
+
+    // top flaps: pivot on the wall's outer top edge, slab lying inwards in the closed pose
+    const flapD = D / 2 + T;
+    this.flaps = [];
+    const flap = (pivotPos, size, offset, axis, sign, openDeg, t0) => {
+      const pivot = new THREE.Group();
+      pivot.position.copy(pivotPos);
+      const [o, i] = board(size[0], size[2], {}, axis === 'x' ? 'x' : 'y');
+      const m = slab(size, 1, 1, o, i, edge);
+      m.position.copy(offset);
+      pivot.add(m);
+      this.root.add(pivot);
+      const f = { pivot, axis, sign, open: deg(openDeg), t0, t1: t0 + 0.2 };
+      this.flaps.push(f);
+      return f;
+    };
+    const minorDepth = Math.min(flapD, W / 2);
+    for (const s of [1, -1]) {
+      flap(new THREE.Vector3(s * X, top, 0), [minorDepth, T, D], new THREE.Vector3(-s * minorDepth / 2, T / 2, 0), 'z', -s, 122, 0.2 + (s > 0 ? 0.03 : 0));
+    }
+    const major = [1, -1].map((s) =>
+      flap(new THREE.Vector3(0, top + T, s * Z), [2 * X, T, flapD], new THREE.Vector3(0, T / 2, -s * flapD / 2), 'x', s, s > 0 ? 118 : 112, s > 0 ? 0.1 : 0.14));
+
+    // packing tape along the seam, over the end walls; it is slit along the seam first
+    const tw = Math.min(0.75, D * 0.26);
+    const tapeMat = mat({ map: this.keep(tapeTexture(false, aniso)), transparent: true, roughness: 0.32, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+    const tabMat = mat({ map: this.keep(tapeTexture(true, aniso)), transparent: true, roughness: 0.32, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+    const plane = (w, h, m) => {
+      const p = new THREE.Mesh(this.keep(new THREE.PlaneGeometry(w, h)), m);
+      p.receiveShadow = true;
+      return p;
+    };
+    const tabLen = (this.tabLen = Math.min(0.7, top * 0.45));
+    this.tapeHalves = [];
+    major.forEach((f, k) => {
+      const s = k ? -1 : 1;
+      // on the flap top, from the seam half a tape width outwards (flap-local: seam at z = -s * flapD)
+      const half = plane(tw / 2, 2 * X, tapeMat);
+      half.rotation.set(-Math.PI / 2, 0, Math.PI / 2); // tape texture runs along v
+      half.position.set(0, T + 0.002, -s * (flapD - tw / 4));
+      f.pivot.add(half);
+      // over the flap's end edges, down to the side wall top
+      for (const e of [1, -1]) {
+        const lip = plane(tw / 2, 2 * T, tapeMat);
+        lip.rotation.y = e * Math.PI / 2;
+        lip.position.set(e * (X + 0.002), 0, -s * (flapD - tw / 4));
+        f.pivot.add(lip);
+      }
+      this.tapeHalves.push(half);
+      // contents fine print along the flap's hinge edge
+      const bh = Math.min(0.085, flapD * 0.08);
+      const band = decal(edgeBandTexture(contents, 2 * X * 0.92, bh, aniso), 2 * X * 0.92, bh);
+      band.rotation.set(-Math.PI / 2, 0, s > 0 ? 0 : Math.PI);
+      band.position.set(0, T + 0.002, -s * (0.05 + bh / 2));
+      f.pivot.add(band);
+    });
+    for (const e of [1, -1]) {
+      const tab = plane(tw, tabLen, tabMat);
+      tab.rotation.y = e * Math.PI / 2;
+      tab.position.set(e * (X + 0.002), top - tabLen / 2, 0);
+      this.root.add(tab);
+    }
+    // the knife cut: a dark line that runs along the seam and down the tabs
+    const cutMat = mat({ color: 0x2a1a0c, roughness: 1, polygonOffset: true, polygonOffsetFactor: -4 });
+    const cutGeo = this.keep(new THREE.PlaneGeometry(1, 0.014).translate(0.5, 0, 0));
+    this.cut = plane(1, 1, cutMat);
+    this.cut.geometry = cutGeo;
+    this.cut.rotation.x = -Math.PI / 2;
+    this.cut.position.set(-X, top + 2 * T + 0.004, 0);
+    this.cutLen = 2 * X;
+    this.root.add(this.cut);
+    this.tabCuts = [1, -1].map((e) => {
+      const c = new THREE.Mesh(cutGeo, cutMat);
+      c.rotation.set(0, e * Math.PI / 2, -Math.PI / 2);
+      c.position.set(e * (X + 0.004), top + 2 * T, 0);
+      this.root.add(c);
+      return c;
+    });
+
+    // shipping label on the front wall
+    let lh = Math.min(fbH * 0.62, 1.7);
+    let lw = lh * 1.5;
+    if (lw > X * 0.9) (lw = X * 0.9), (lh = lw / 1.5);
+    const label = new THREE.Mesh(this.keep(new THREE.PlaneGeometry(lw, lh)),
+      mat({ map: this.keep(labelTexture(release, items.length, aniso)), roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -3 }));
+    label.position.set(X - lw / 2 - Math.min(0.35, X * 0.12), fbH * 0.48, Z + 0.003);
+    label.rotation.z = deg(rng(seed)() * 3 - 1.5);
+    label.receiveShadow = true;
+    this.root.add(label);
+    // printed band of contents fine print around the label
+    const m = Math.min(0.11, lh * 0.08);
+    const [fw, fh] = [lw + 2 * m + 0.06, lh + 2 * m + 0.06];
+    const frameBand = decal(frameBandTexture(contents, fw, fh, m, aniso), fw, fh);
+    frameBand.position.set(label.position.x, label.position.y, Z + 0.002);
+    this.root.add(frameBand);
+
+    // film box slots: packed pose (lying print-up) and display pose
+    const lie = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
+    const fan = fanLayout(dims, { top: top + 2 * T + flapD * 0.9 + 0.3, z: Z * 0.3 });
+    const order = [...pack.placed].sort((a, b) => b.y - a.y || b.z - a.z || a.x - b.x).map((p) => p.i); // top layer leaves first
+    const spread = items.length > 1 ? 0.3 / (items.length - 1) : 0;
+    this.slots = [];
+    for (const p of pack.placed) {
+      const holder = new THREE.Group();
+      this.root.add(holder);
+      const yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.yaw ? Math.PI / 2 : 0);
+      this.slots[p.i] = {
+        id: items[p.i].id, holder, dims: dims[p.i], model: null,
+        from: new THREE.Vector3(p.x, T + p.y, p.z), fromQ: yaw.multiply(lie),
+        to: fan[p.i].pos, toQ: fan[p.i].quat,
+        t0: 0.36 + order.indexOf(p.i) * spread, k: 0,
+      };
+    }
+    this.liftY = top + 2 * T + 0.5;
+    this.setOpen(0);
+  }
+
+  keep(o) {
+    this.disposables.push(o);
+    return o;
+  }
+
+  // a loaded film box model (fold 1); its bounds are centred on the slot's holder
+  setModel(i, model) {
+    const slot = this.slots[i];
+    const bb = model.bounds();
+    model.root.position.y -= (bb.min.y + bb.max.y) / 2;
+    model.root.traverse((o) => (o.userData.releaseSlot = i));
+    slot.holder.add(model.root);
+    slot.model = model;
+  }
+
+  setOpen(t) {
+    this.t = t;
+    // 0 - 0.1: slit the tape
+    const c = stage(t, 0, 0.07);
+    const flapsMoving = t > 0.1;
+    this.cut.visible = c > 0 && !flapsMoving;
+    this.cut.scale.x = Math.max(1e-3, c * this.cutLen);
+    for (const tc of this.tabCuts) {
+      const k = stage(t, 0.05, 0.1);
+      tc.visible = k > 0 && !flapsMoving;
+      tc.scale.x = Math.max(1e-3, k * (this.tabLen + 2 * T));
+    }
+    // flaps: majors first, then the minor ones, with a little overshoot
+    for (const f of this.flaps) {
+      const k = stage(t, f.t0, f.t1);
+      const a = f.open * (k ? outBack(k) : 0);
+      f.pivot.rotation.set(0, 0, 0);
+      f.pivot.rotation[f.axis] = f.sign * a;
+    }
+    // film boxes: rise straight up out of the carton, then fly to their display spot
+    const tmp = new THREE.Vector3();
+    for (const s of this.slots) {
+      const k = stage(t, s.t0, s.t0 + 0.34);
+      s.k = k;
+      const e = inOut(k);
+      const p0 = s.from;
+      const p1 = tmp.set(p0.x, Math.max(this.liftY + s.dims[1] / 2, s.to.y + 0.6), p0.z);
+      const p3 = s.to;
+      const p2 = new THREE.Vector3(p3.x, p3.y + 0.4, p3.z + 0.3);
+      const u = 1 - e;
+      s.holder.position.set(0, 0, 0)
+        .addScaledVector(p0, u * u * u).addScaledVector(p1, 3 * u * u * e)
+        .addScaledVector(p2, 3 * u * e * e).addScaledVector(p3, e * e * e);
+      s.holder.quaternion.slerpQuaternions(s.fromQ, s.toQ, smooth(stage(k, 0.12, 0.85)));
+    }
+  }
+
+  // what the camera keeps in view at open state t: the closed carton, then the carton with its flaps up,
+  // then the whole display while the boxes come out
+  extent(t = 1) {
+    const { X, Z, top } = this.size;
+    const margin = Math.max(X, Z, top) * 0.15;
+    const closed = new THREE.Box3(new THREE.Vector3(-X, 0, -Z), new THREE.Vector3(X, top + 2 * T, Z)).expandByScalar(margin);
+    const flaps = new THREE.Box3(new THREE.Vector3(-X - Z * 0.5, 0, -Z * 1.5), new THREE.Vector3(X + Z * 0.5, top + 2 * T + Z * 0.95, Z * 1.5));
+    const b = new THREE.Box3(new THREE.Vector3(-X, 0, -Z), new THREE.Vector3(X, top + 2 * T + Z * 0.9, Z));
+    for (const s of this.slots) {
+      const [w, h, d] = s.dims;
+      const r = new THREE.Vector3(w / 2, h / 2, d / 2).length();
+      b.expandByPoint(s.to.clone().addScalar(r * 0.55)).expandByPoint(s.to.clone().addScalar(-r * 0.55));
+    }
+    flaps.expandByScalar(margin * 0.5);
+    const lerp = (a, c, k) => {
+      a.min.lerp(c.min, k);
+      a.max.lerp(c.max, k);
+      return a;
+    };
+    return lerp(lerp(closed, flaps, smooth(stage(t, 0.04, 0.26))), b, smooth(stage(t, 0.34, 0.8)));
+  }
+
+  // slot index under the ray, only for boxes that are out of the carton
+  pick(raycaster) {
+    const targets = this.slots.filter((s) => s.model && s.k > 0.9).map((s) => s.holder);
+    const hit = raycaster.intersectObjects(targets, true)[0];
+    return hit ? hit.object.userData.releaseSlot : -1;
+  }
+
+  dispose() {
+    for (const s of this.slots) s.model?.dispose();
+    this.root.traverse((o) => o.geometry?.dispose());
+    for (const o of this.disposables) o.dispose();
+  }
+}

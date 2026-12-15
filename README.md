@@ -17,11 +17,14 @@ Infrared 750nm (`00036_000`).
 | `tools/inside.py` | registers the archive's `film_box_inside` scan to the outside scan → `"inside"` in the annotation + check overlay `shots/inside_<id>.jpg` |
 | `tools/detect.py` | proposes a draft panel tree from the scan (deskew, strip + fold lines, caps/flaps) |
 | `tools/overlay.py` | draws an annotation on its scan → `shots/overlay_<id>.jpg` |
-| `tools/shoot.sh` | headless Chrome screenshot of `?box=<id>&fold=<0..1>&az=<deg>[&el=<deg>]` into `shots/` (args: `id fold [az] [el]`) |
+| `tools/shoot.sh` | headless Chrome screenshot of `?box=<id>&fold=<0..1>&az=<deg>[&el=<deg>]` into `shots/` (args: `id fold [az] [el]`; `el` may be negative) |
+| `tools/headless.py` | the one way tools run headless Chrome: a lock file allows ONE instance at a time (little RAM), temp profile removed, process group killed afterwards |
+| `releases.json`, `tools/release.py` | nightly release packs (newest first); `release.py add <id> <box ids...> [--title T] [--date D]`, `rm <id>`, `list` |
+| `tools/release_media.py` | renders a release pack's opening into `shots/release_<id>.gif` (+ `.png` still, `_frames.jpg` sheet, `.mp4` if ffmpeg) |
 | `tools/sheet.py` | labelled contact sheet of images (e.g. `shots/sheet_closed.jpg`) |
 | `tools/dieline.py` | shared: annotation loading/validation, scan loading + deskew, background mask, inside-scan transform |
 | `boxes.json` | generated geometry + metadata consumed by the viewer |
-| `index.html`, `app.js` | viewer; `vendor/` holds three.js r180 + OrbitControls (MIT) |
+| `index.html`, `app.js`, `release.js` | viewer (`release.js`: procedural shipping carton for release packs); `vendor/` holds three.js r180 + OrbitControls (MIT) |
 | `archive_database.csv` | archive metadata (brand, product, format, ISO, expiry, contributor) |
 
 `assets/` holds the processed box textures the viewer loads (committed so GitHub Pages can serve them); `shots/` is gitignored. See the disclaimer below.
@@ -40,7 +43,24 @@ tools/shoot.sh 00036_000 1 -145                                   # optional hea
 The viewer only fetches the selected box's textures (outside, plus inside if it has one); thumbnails load when
 the picker opens. Boxes without an inside texture get a plain card colour on the inside faces. The URL tracks
 `box`, `fold`, `az`, `el`, so any view can be shared. On narrow screens the controls move to a bottom
-sheet and the box is framed above it.
+sheet and the box is framed above it. The camera orbits all the way underneath: below ~5° elevation the model
+floats up off the ground (its shadow fades) so you can look at its bottom; `el` may be negative (`el=-60`
+starts lifted). The scene renders on demand, only when something changes.
+
+## Release packs
+
+Every nightly batch becomes a release pack: `?release=<id>&open=<0..1>&az=&el=` shows a procedural corrugated
+carton (`release.js`: regular slotted container sized by packing the closed boxes print-up in layers; kraft,
+flutes, tape, thermal shipping label, carton marks and micrographics listing the contents, all drawn to
+canvases). Open (or the slider) slits the tape, swings the flaps and flies the boxes out into a display above
+the carton (~2.5 s). Clicking a box opens it in the normal viewer (`?box=<id>&from=<release>`, with a back
+link). The picker lists releases above the boxes. Release mode only fetches that release's textures, downscaled
+to 1024 px. `?ui=0` hides the controls (used by `tools/release_media.py`).
+
+```sh
+python3 tools/release.py add 2026-12-16 00002_000 00008_000 00012_000 00018_000 00036_000
+python3 tools/release_media.py 2026-12-16      # serves the repo itself; ~10 s per frame with SwiftShader
+```
 
 ## Annotation format (`annotations/<id>.json`)
 
