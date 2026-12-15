@@ -13,12 +13,13 @@ import os
 import sys
 import time
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dieline as dl  # noqa: E402
 
 OUT_LONG = 2560   # output texture longest side
+INSIDE_QUALITY = 80  # webp quality of the inside texture (same size as the outside one)
 THUMB_LONG = 160
 UNIT = 1000.0     # scan pixels per world unit
 INSET = 0.004     # world-unit step per flap layer (hinge slides inwards so flaps tuck inside without z-fighting)
@@ -167,6 +168,23 @@ def write_thumb(rgba, root_rect, scale, roll, path):
     bg.save(path, quality=80)
 
 
+def warp_inside(ins, scans, size, k):
+    """The inside scan resampled into the outside texture frame (`size` px at k x outside full-res): each pixel
+    holds the other side of the same card point, so it shares the outside UVs. Parts of the card the inside
+    scan doesn't cover get the inside card's median colour."""
+    im = Image.open(os.path.join(scans, ins["file"])).convert("RGB")
+    k_src = min(1.0, k / ins["scale"])  # ~1 source px per output px; BOX-shrink first so the warp doesn't alias
+    if k_src < 1:
+        im = im.resize((round(im.width * k_src), round(im.height * k_src)), Image.BOX)
+    data = dl.warp_data(dl.inside_matrix(ins), k, k_src)
+    out = im.transform(size, Image.AFFINE, data, Image.BICUBIC)
+    valid = Image.new("L", im.size, 255).transform(size, Image.AFFINE, data, Image.NEAREST)
+    if valid.getextrema()[0] == 0:
+        fill = tuple(round(v) for v in ImageStat.Stat(out, mask=valid).median)
+        out = Image.composite(out, Image.new("RGB", size, fill), valid)
+    return out
+
+
 def merge_boxes(out_path, entries):
     """Read-modify-write boxes.json under a lock so parallel prep runs don't clobber each other."""
     with open(out_path + ".lock", "w") as lock:
@@ -208,6 +226,14 @@ def main():
         thumb = f"assets/{box_id}_thumb.webp"
         rgba.save(os.path.join(dl.ROOT, tex), quality=90, method=6)
         write_thumb(rgba, panels[0]["rect"], s, box.get("roll", 0), os.path.join(dl.ROOT, thumb))
+        inside, ins = f"assets/{box_id}_in.webp", box.get("inside")
+        if ins:
+            assert "scale" in ins, f"{box_id}: inside transform not fitted yet, run tools/inside.py {box_id}"
+            back = warp_inside(ins, args.scans, size, s)
+            back.putalpha(rgba.getchannel("A"))
+            back.save(os.path.join(dl.ROOT, inside), quality=INSIDE_QUALITY, method=6)
+        elif os.path.exists(os.path.join(dl.ROOT, inside)):  # disabled with "inside": false
+            os.remove(os.path.join(dl.ROOT, inside))
         if args.debug:
             os.makedirs(args.debug, exist_ok=True)
             prev = Image.new("RGB", size, (255, 0, 255))
@@ -221,6 +247,7 @@ def main():
             **load_meta(args.csv, file),
             "texture": tex,
             "thumb": thumb,
+            **({"inside": inside} if ins else {}),
             "roll": box.get("roll", 0),
             "dims": dims,
             "panels": geo,

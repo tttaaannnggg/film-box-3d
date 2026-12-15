@@ -123,15 +123,23 @@ const ease = (t) => t * t * (3 - 2 * t);
 const clamp01 = (t) => Math.min(1, Math.max(0, t));
 
 class BoxModel {
-  constructor(info, texture) {
+  constructor(info, texture, insideTexture) {
     this.info = info;
     this.root = new THREE.Group();
     this.nodes = [];
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    for (const t of [texture, insideTexture]) {
+      if (!t) continue;
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    }
+    // inside texture: the inside scan warped into the outside texture's frame (same UVs, same alpha), so the
+    // back faces show the print on the card's other side, reading the right way round from the inside
+    const backLook = insideTexture
+      ? { map: insideTexture }
+      : { color: INSIDE_COLOR, alphaMap: alphaAsLuminance(texture.image) };
     this.materials = [
       new THREE.MeshStandardMaterial({ map: texture, alphaTest: 0.5, roughness: 0.55, side: THREE.FrontSide, shadowSide: THREE.DoubleSide }),
-      new THREE.MeshStandardMaterial({ color: INSIDE_COLOR, alphaMap: alphaAsLuminance(texture.image), alphaTest: 0.5, roughness: 0.9, side: THREE.BackSide }),
+      new THREE.MeshStandardMaterial({ ...backLook, alphaTest: 0.5, roughness: 0.9, side: THREE.BackSide }),
     ];
     const [outside, inside] = this.materials;
     const byId = {};
@@ -257,13 +265,14 @@ function setLabel(b) {
 async function loadBox(info, fold, az, elev) {
   const seq = ++loadSeq;
   setLabel(info);
-  const texture = await loader.loadAsync(info.texture); // only the selected box's texture is fetched
-  if (seq !== loadSeq) return texture.dispose(); // a newer pick won
+  // only the selected box's textures are fetched
+  const [texture, insideTexture] = await Promise.all([info.texture, info.inside].map((u) => u && loader.loadAsync(u)));
+  if (seq !== loadSeq) return [texture, insideTexture].forEach((t) => t?.dispose()); // a newer pick won
   if (model) {
     scene.remove(model.root);
     model.dispose();
   }
-  model = new BoxModel(info, texture);
+  model = new BoxModel(info, texture, insideTexture);
   scene.add(model.root);
   anim = null;
   ui.fold.value = fold;

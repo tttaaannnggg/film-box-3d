@@ -2,6 +2,7 @@
 Stdlib + Pillow only."""
 import glob
 import json
+import math
 import os
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
@@ -43,6 +44,31 @@ def save_box(box, path=None):
     head = {k: v for k, v in box.items() if k != "panels"}
     text = json.dumps(head, indent=2)[:-2] + ',\n  "panels": [\n' + panels + "\n  ]\n}\n"
     with open(path or os.path.join(ANN_DIR, f"{box['id']}.json"), "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def set_key(box_id, key, value):
+    """Write one top-level key of annotations/<id>.json on a single line, keeping the rest of the file's
+    hand formatting (save_box would reflow it). Replaces the key's existing (possibly multi-line) value,
+    else inserts it before "panels"."""
+    path = os.path.join(ANN_DIR, f"{box_id}.json")
+    with open(path, encoding="utf-8") as f:
+        lines = f.read().split("\n")
+    new = f"  {json.dumps(key)}: {json.dumps(value)},"
+    start = next((i for i, line in enumerate(lines) if line.startswith(f"  {json.dumps(key)}:")), None)
+    if start is None:
+        lines.insert(next(i for i, line in enumerate(lines) if line.startswith('  "panels":')), new)
+    else:
+        end, depth = start, 0
+        while True:  # extend to the line where the value's brackets close
+            depth += sum(lines[end].count(c) for c in "[{") - sum(lines[end].count(c) for c in "]}")
+            if depth <= 0:
+                break
+            end += 1
+        lines[start:end + 1] = [new]
+    text = "\n".join(lines)
+    assert json.loads(text)[key] == value, f"{box_id}: could not set {key}"
+    with open(path, "w", encoding="utf-8") as f:
         f.write(text)
 
 
@@ -188,3 +214,25 @@ def background_mask(im, work_long=WORK_LONG, full=True):
     bg = framed.crop((1, 1, work.width + 1, work.height + 1)).point(lambda v: 255 if v == 128 else 0)
     bg = bg.filter(ImageFilter.MaxFilter(5))  # swallow the barrier ring (edge shadow + grain blur)
     return bg.resize(im.size, Image.BILINEAR) if full else bg
+
+
+# ---------- inside scan transform (tools/inside.py fits it, prep.py applies it) ----------
+
+def linear(scale, angle, mirror):
+    """2x2 matrix [[a, b], [c, d]] of scale * R(angle) * F(mirror)."""
+    t = math.radians(angle)
+    ca, sa = math.cos(t) * scale, math.sin(t) * scale
+    fx, fy = (-1, 1) if mirror == "x" else (1, -1)
+    return [[ca * fx, sa * fy], [-sa * fx, ca * fy]]
+
+
+def inside_matrix(ins):
+    """Affine (a, b, c, d, e, f): inside = (a*x + b*y + c, d*x + e*y + f) for outside full-res (x, y)."""
+    (a, b), (d, e) = linear(ins["scale"], ins["angle"], ins["mirror"])
+    return a, b, ins["offset"][0], d, e, ins["offset"][1]
+
+
+def warp_data(m, k_out, k_in):
+    """Pillow AFFINE data for an output image at k_out x outside full-res sampling an input at k_in x inside full-res."""
+    a, b, c, d, e, f = m
+    return (a * k_in / k_out, b * k_in / k_out, c * k_in, d * k_in / k_out, e * k_in / k_out, f * k_in)
