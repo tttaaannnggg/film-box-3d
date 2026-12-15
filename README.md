@@ -13,7 +13,7 @@ Infrared 750nm (`00036_000`).
 | Path | What |
 | --- | --- |
 | `annotations/<id>.json` | panel tree per box (scan px), see below |
-| `tools/prep.py` | scan → `assets/<id>.webp` (RGBA, background removed), `assets/<id>_thumb.webp`, `assets/<id>_in.webp` (inside print, if registered), `boxes.json` |
+| `tools/prep.py` | scan → `assets/<id>.webp` (RGBA, background removed, 2560 px), `assets/<id>_md.webp` (1024 px), `assets/<id>_thumb.webp`, `assets/<id>_in.webp` + `_in_md.webp` (inside print, if registered), `boxes.json` |
 | `tools/inside.py` | registers the archive's `film_box_inside` scan to the outside scan → `"inside"` in the annotation + check overlay `shots/inside_<id>.jpg` |
 | `tools/detect.py` | proposes a draft panel tree from the scan (deskew, strip + fold lines, caps/flaps) |
 | `tools/overlay.py` | draws an annotation on its scan → `shots/overlay_<id>.jpg` |
@@ -25,7 +25,7 @@ Infrared 750nm (`00036_000`).
 | `tools/dieline.py` | shared: annotation loading/validation, scan loading + deskew, background mask, inside-scan transform |
 | `boxes.json` | generated geometry + metadata consumed by the viewer; `drop` = the date of the release a box belongs to |
 | `index.html`, `app.js` | archive viewer (one film box at a time); `vendor/` holds three.js r180 + OrbitControls (MIT) |
-| `viewer.js` | shared by both pages: renderer/scene/orbit with the underneath lift, render on demand, framing, foldable box model, texture loading |
+| `viewer.js` | shared by both pages: renderer/scene/orbit with the underneath lift, render on demand, framing, foldable box model with lazy textures (wireframe shimmer while loading), `?debug` overlay |
 | `drop-clock.js` | shared by both pages: drop times (00:00 America/Los_Angeles) and the local-only `?now=` fake clock |
 | `drops/` | drops page: `drops.js` (browse/inspect), `world.js` (timeline, shipments, packs), `release.js` (procedural cartons, skins), `schedule.js` + `schedule.json` (weeks) |
 | `archive_database.csv` | archive metadata (brand, product, format, ISO, expiry, contributor) |
@@ -43,12 +43,20 @@ python3 -m http.server 8799 --bind 127.0.0.1                      # any static s
 tools/shoot.sh 00036_000 1 -145                                   # optional headless screenshot
 ```
 
-The viewer only fetches the selected box's textures (outside, plus inside if it has one); thumbnails load when
-the picker opens. Boxes without an inside texture get a plain card colour on the inside faces. The URL tracks
+Nothing is fetched before it is needed. The selected box shows up at once as a wireframe of its panels (right
+shape and fold state) with a shimmer band sweeping across it; its 1024 px texture (`_md`) fleshes the faces out
+along the same sweep, then the full 2560 px texture crossfades in. The inside print is fetched only once the box
+is unfolded (boxes without one get a plain card colour inside). The picker is paginated (48 cards at a time as
+you scroll) and a thumbnail is requested only when its card scrolls into view. With `prefers-reduced-motion`
+the wireframe is static and the faces simply fade in. The URL tracks
 `box`, `fold`, `az`, `el`, so any view can be shared. On narrow screens the controls move to a bottom
 sheet and the box is framed above it. The camera orbits all the way underneath: below ~5° elevation the model
 floats up off the ground (its shadow fades) so you can look at its bottom; `el` may be negative (`el=-60`
-starts lifted). The scene renders on demand, only when something changes.
+starts lifted). The scene renders on demand, only when something changes (or a box is loading).
+
+`?debug=1` (both pages) shows draw calls, triangles, GPU geometries/textures (`renderer.info.memory`), bytes
+fetched and the JS heap; `?debug=slow` delays every film-box texture by 1.5 s (preview hosts only) to look at
+the loading state.
 
 ## Drops
 
@@ -77,9 +85,16 @@ timeline → a shipment's packs → a pack's film boxes → a film box (brought 
 credit and "open in archive" `../?box=<id>`). Back (Esc, ↑, browser back) reverses it exactly: contents go back
 into their slots, flaps close. You can orbit/zoom at every level, also from underneath. Sealed packs can be
 inspected but don't open.
-Only the open pack's film-box textures are loaded (1024 px; full size for an inspected box). The focused level
-gets the whole stage: when you inspect, the other weeks / the shipper and sibling packs / sibling film boxes
-glide out of frame and stop rendering (no draw calls, shadows or picking) until you step back.
+The focused level gets the whole stage: when you inspect, the other weeks / the shipper and sibling packs /
+sibling film boxes glide out of frame and stop rendering (no draw calls, shadows or picking) until you step back.
+Loading follows the stage: the timeline and shipments fetch no film-box assets (cartons are procedural); a pack
+fetches its film boxes' `_md` textures when it is opened (wireframes until they arrive); an inspected box gets its
+full texture, the inside print only once it is unfolded, and the next box's full texture is prefetched when the
+browser is idle; put back, it returns to `_md`. Film boxes off stage for 20 s give their textures back (and the
+longest-hidden go first beyond 12 loaded boxes); they reload, wireframe first, when they come back on stage.
+Cartons off stage for 20 s free their GPU copies, and a pack that was brought forward goes back to the low
+carton resolution. Carton faces that carry nothing pack-specific (inside faces, plain and skin-only prints,
+edges, tape) are one shared texture per skin and size.
 
 URLs: `drops/` (timeline; `?at=<week>`), `drops/?week=2026-W51[&day=<date>]` (shipment, focused pack),
 `drops/?release=<id>` (pack; a deep link replays its unload from the shipper), `drops/?release=<id>&box=<box id>`,

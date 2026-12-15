@@ -3,10 +3,10 @@
 // ←/→, scroll, swipe); inspecting (click/tap the focused item, Enter) brings the item forward and opens it;
 // back (Esc, ↑, browser back) puts it back where it was. One world: nothing is swapped out.
 import * as THREE from 'three';
-import { BoxModel, clamp01, createStage, loadBoxTextures } from '../viewer.js';
+import { BoxModel, clamp01, createStage, textureUrl } from '../viewer.js';
 import { makeSchedule } from './schedule.js';
 import { dropped, isFake, now } from '../drop-clock.js';
-import { World } from './world.js';
+import { FAR_RES, World } from './world.js';
 
 const params = new URLSearchParams(location.search);
 const PACK_SECONDS = 3.2;  // bring a pack forward (0..0.15) + open it (0.15..1)
@@ -19,6 +19,7 @@ const stageT = (t, a, b) => clamp01((t - a) / (b - a));
 
 const ui = Object.fromEntries(['hud', 'up', 'title', 'credit', 'ctl', 'play', 'slider', 'prev', 'next'].map((id) => [id, document.getElementById(id)]));
 if (params.get('ui') === '0') document.body.classList.add('noui'); // clean frames for tools/release_media.py
+if (params.has('t')) BoxModel.instant = true; // media frames: textures appear without the flesh-out
 const phone = () => matchMedia('(max-width: 600px)').matches;
 const stage = createStage({ reserveBottom: () => (phone() && ui.hud.offsetHeight ? ui.hud.offsetHeight + 16 : 0), groundSize: 600 });
 const { scene, camera, controls, lifted } = stage;
@@ -92,7 +93,6 @@ let scrub = null;      // fractional focus while scrolling a row
 let free = false;      // the user orbited: stop steering the camera until the next move
 let held = [];         // film boxes brought out of a display: { pack, slot, k, tw } (k: out, tw: fold); tween back when put back
 let fold = null;       // depth 3: the inspected film box's `held` entry (fold slider)
-let packLoad = 0;      // sequence number of film-box texture loads
 const week = () => weeks[st.w];
 const pack = () => week().packs[st.p];
 const rowLength = () => [weeks.length, week().packs.length, pack().obj.slots?.length ?? 0, pack().obj.slots?.length ?? 0][st.depth];
@@ -160,32 +160,35 @@ function packTarget(p) {
   return p.sealed ? 0.15 : 1;
 }
 
-async function loadPackModels(p) {
-  const seq = ++packLoad;
-  await Promise.all(p.infos.map(async (info, i) => {
+// the open pack's film boxes: wireframes at once, then their medium textures
+function loadPackModels(p) {
+  p.infos.forEach((info, i) => {
     if (p.obj.slots[i].model) return;
-    try {
-      const [t, ti] = await loadBoxTextures(info, { base: '../', max: 1024 });
-      if (seq !== packLoad && pack() !== p) return [t, ti].forEach((x) => x?.dispose());
-      const m = new BoxModel(info, t, ti, { aniso: stage.aniso, centered: true });
-      m.setFold(1);
-      p.obj.setModel(i, m);
-      stage.invalidate();
-    } catch (e) {
-      console.error(`drops: box ${info.id}`, e);
-    }
-  }));
+    const m = new BoxModel(info, { aniso: stage.aniso, centered: true, base: '../' });
+    m.setFold(1);
+    p.obj.setModel(i, m);
+    m.load('md');
+  });
+  stage.invalidate();
 }
 
 // full-resolution carton for the pack that is brought forward (the others use small textures)
 function sharpen(p) {
   if (p.sharp) return;
   p.sharp = true;
+  remake(p, 1);
+}
+function unsharpen(p) {
+  p.sharp = false;
+  remake(p, FAR_RES);
+}
+function remake(p, res) {
   p.placedKey = null;
   const old = p.obj;
-  const fresh = p.make(1);
+  const fresh = p.make(res);
   fresh.root.position.copy(old.root.position);
   fresh.root.quaternion.copy(old.root.quaternion);
+  fresh.root.visible = old.root.visible;
   p.group.root.remove(old.root);
   old.dispose();
   p.obj = fresh;
@@ -194,15 +197,83 @@ function sharpen(p) {
   p.group.root.add(p.root);
 }
 
-async function loadFullBox(p, i, foldValue) {
-  const info = p.infos[i];
-  const [t, ti] = await loadBoxTextures(info, { base: '../' });
-  if (st.depth !== 3 || pack() !== p || st.b !== i || !fold) return [t, ti].forEach((x) => x?.dispose());
-  const m = new BoxModel(info, t, ti, { aniso: stage.aniso, centered: true });
-  p.obj.setModel(i, m);
-  m.setFold(foldValue);
-  stage.invalidate();
+// the inspected film box: full-resolution textures (crossfade from medium), the inside scan once it unfolds; the
+// next box's full texture is prefetched when the browser is idle
+function loadFullBox(p, i, foldValue) {
+  const m = p.obj.slots[i].model;
+  if (!m) return;
+  m.load('full');
+  m.wantInside(foldValue < 0.999);
+  const next = p.infos[i + 1];
+  if (next) idle(() => st.depth === 3 && pack() === p && st.b === i && fetch(textureUrl(next, 'texture', 'full', '../'), { priority: 'low' }).catch(() => {}));
 }
+const idle = (f) => (globalThis.requestIdleCallback ?? ((g) => setTimeout(g, 300)))(f);
+
+// put back into the row: medium textures again, no inside scan
+function putBack(h) {
+  const m = h.pack.obj.slots[h.slot]?.model;
+  if (!m?.level) return;
+  m.wantInside(false);
+  m.load('md');
+}
+
+function setBoxFold(h, v) {
+  const m = h.pack.obj.slots[h.slot]?.model;
+  if (!m) return;
+  m.setFold(v);
+  if (h === fold) m.wantInside(v < 0.999); // the inside scan only once an inside face can be seen
+}
+
+// ---------- residency: what is off stage for a while gives its memory back ----------
+// Every second: film boxes hidden for OFFSTAGE_MS drop their textures (wireframe again; reloaded when they come
+// back on stage), and beyond MAX_SETS loaded boxes the longest-hidden go first. Cartons hidden that long free
+// their GPU copies (three uploads the canvases again when they are shown), and a full-resolution carton goes
+// back to the far resolution.
+const OFFSTAGE_MS = 20e3;
+const MAX_SETS = 12;
+const shown = (o) => {
+  for (let x = o; x; x = x.parent) if (!x.visible) return false;
+  return true;
+};
+function freeGpu(root) {
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    o.geometry.dispose();
+    for (const m of [o.material].flat()) if (m.map && !m.map.userData.shared) m.map.dispose();
+  });
+}
+function residency() {
+  const now = performance.now();
+  const hidden = (x, o) => {
+    if (shown(o)) {
+      x.seenAt = now;
+      x.gpuFreed = false;
+      return false;
+    }
+    x.seenAt ??= now;
+    return now - x.seenAt > OFFSTAGE_MS;
+  };
+  const loaded = [];
+  for (const g of weeks) {
+    if (hidden(g, g.shipper.root) && !g.gpuFreed) (g.gpuFreed = true), freeGpu(g.shipper.root);
+    for (const p of g.packs) {
+      const away = hidden(p, p.root);
+      if (away && p.sharp && !p.obj.slots?.some((s) => s.model)) unsharpen(p);
+      else if (away && !p.gpuFreed) (p.gpuFreed = true), freeGpu(p.root);
+      for (const s of p.obj.slots ?? []) {
+        const m = s.model;
+        if (!m) continue;
+        if (hidden(s, s.holder)) {
+          if (m.level) m.unload();
+        } else if (!m.level) m.load('md');
+        if (m.level) loaded.push(s);
+      }
+    }
+  }
+  const spare = loaded.filter((s) => s.seenAt < now).sort((a, b) => a.seenAt - b.seenAt);
+  for (let n = loaded.length; n > MAX_SETS && spare.length; n--) spare.shift().model.unload();
+}
+setInterval(residency, 1000);
 
 // move to state `s` ({ depth, w, p, b, t?, fold? }); immediate: no animation (deep links, media frames)
 function apply(s, { push = false, immediate = false } = {}) {
@@ -239,6 +310,7 @@ function apply(s, { push = false, immediate = false } = {}) {
   if (fold && (st.depth !== 3 || fold.slot !== st.b || fold.pack !== p)) fold = null;
   for (const h of held) {
     if (st.depth === 3 && h.slot === st.b && h.pack === p) continue;
+    if (h.k.to !== 0) putBack(h);
     h.k.set(0, 500, immediate);
     h.tw.set(1, 500, immediate);
   }
@@ -356,7 +428,7 @@ ui.slider.addEventListener('input', () => {
   const v = +ui.slider.value;
   if (st.depth === 3 && fold) {
     fold.tw.set(v, 0, true);
-    fold.pack.obj.slots[fold.slot].model?.setFold(v);
+    setBoxFold(fold, v);
   }
   else if (st.depth === 2) pack().tw.set(v, 0, true);
   stage.invalidate();
@@ -605,7 +677,7 @@ function placeAll(now) {
     busy = h.k.step(now) || busy;
     if (h.tw.step(now)) {
       busy = true;
-      h.pack.obj.slots[h.slot].model?.setFold(h.tw.value);
+      setBoxFold(h, h.tw.value);
     }
     placePack(h.pack);
   }

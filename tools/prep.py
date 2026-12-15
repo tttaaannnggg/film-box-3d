@@ -21,6 +21,7 @@ import release  # noqa: E402
 from release import apply_drops  # noqa: E402
 
 OUT_LONG = 2560   # output texture longest side
+MD_LONG = 1024    # the medium variant (<id>_md.webp): loaded first, and all the viewer needs for small boxes
 INSIDE_QUALITY = 80  # webp quality of the inside texture (same size as the outside one)
 THUMB_LONG = 160
 UNIT = 1000.0     # scan pixels per world unit
@@ -226,17 +227,24 @@ def main():
         rgba = im.resize(size, Image.LANCZOS)
         rgba.putalpha(alpha.resize(size, Image.LANCZOS))
         tex = f"assets/{box_id}.webp"
+        tex_md = f"assets/{box_id}_md.webp"
         thumb = f"assets/{box_id}_thumb.webp"
+        md_size = tuple(round(v * MD_LONG / max(size)) for v in size)
         rgba.save(os.path.join(dl.ROOT, tex), quality=90, method=6)
+        rgba.resize(md_size, Image.LANCZOS).save(os.path.join(dl.ROOT, tex_md), quality=90, method=6)
         write_thumb(rgba, panels[0]["rect"], s, box.get("roll", 0), os.path.join(dl.ROOT, thumb))
         inside, ins = f"assets/{box_id}_in.webp", box.get("inside")
+        inside_md = f"assets/{box_id}_in_md.webp"
         if ins:
             assert "scale" in ins, f"{box_id}: inside transform not fitted yet, run tools/inside.py {box_id}"
             back = warp_inside(ins, args.scans, size, s)
             back.putalpha(rgba.getchannel("A"))
             back.save(os.path.join(dl.ROOT, inside), quality=INSIDE_QUALITY, method=6)
-        elif os.path.exists(os.path.join(dl.ROOT, inside)):  # disabled with "inside": false
-            os.remove(os.path.join(dl.ROOT, inside))
+            back.resize(md_size, Image.LANCZOS).save(os.path.join(dl.ROOT, inside_md), quality=INSIDE_QUALITY, method=6)
+        else:  # disabled with "inside": false
+            for p in (inside, inside_md):
+                if os.path.exists(os.path.join(dl.ROOT, p)):
+                    os.remove(os.path.join(dl.ROOT, p))
         if args.debug:
             os.makedirs(args.debug, exist_ok=True)
             prev = Image.new("RGB", size, (255, 0, 255))
@@ -249,8 +257,9 @@ def main():
             "file": file,
             **load_meta(args.csv, file),
             "texture": tex,
+            "texture_md": tex_md,
             "thumb": thumb,
-            **({"inside": inside} if ins else {}),
+            **({"inside": inside, "inside_md": inside_md} if ins else {}),
             "roll": box.get("roll", 0),
             "dims": dims,
             "panels": geo,

@@ -923,6 +923,26 @@ export function rowLayout(dims, z0, perRow = 7) {
   return out;
 }
 
+// reference-counted textures shared between cartons (see Carton: faces that carry nothing carton-specific)
+const sharedTextures = new Map(); // key -> { tex, refs }
+function sharedTexture(key, make) {
+  let e = sharedTextures.get(key);
+  if (!e) {
+    e = { tex: make(), refs: 0 };
+    e.tex.userData.shared = key;
+    sharedTextures.set(key, e);
+  }
+  e.refs++;
+  return e.tex;
+}
+function releaseShared(tex) {
+  const e = sharedTextures.get(tex.userData.shared);
+  if (e && --e.refs === 0) {
+    e.tex.dispose();
+    sharedTextures.delete(tex.userData.shared);
+  }
+}
+
 // ---------- cartons ----------
 // A regular slotted carton: walls, floor, four top flaps, tape, label, marks. Used for release packs, sealed
 // (not yet released) packs and the weekly master shippers.
@@ -938,15 +958,26 @@ export class Carton {
     this.skin = skin;
     this.root = new THREE.Group();
     this.disposables = [];
+    this.shared = [];
     const X = W / 2 + T, Z = D / 2 + T;
     const top = T + Hin;          // side walls' top edge; minor flaps lie on it, major flaps on those
     this.size = { W, D, Hin, X, Z, top, H: top + 2 * T };
-    const tex = (w, h, o) => this.keep(boardTexture(w, h, { aniso, ...o }));
+    // faces that don't carry anything of this carton (inside faces, unprinted or skin-only prints, edges, tape)
+    // are shared by all cartons of the same skin, size and resolution; only per-carton prints get their own canvas
+    const share = (key, make) => {
+      const t = sharedTexture(`${skinName}|${res}|${aniso}|${key}`, make);
+      this.shared.push(t);
+      return t;
+    };
+    const tex = (w, h, o, key) => (key
+      ? share(`${o.inner ? 'inner' : key}|${w.toFixed(3)}|${h.toFixed(3)}|${o.flutes}|${o.face}`, () => boardTexture(w, h, { aniso, ...o, seed: `${key}${w}${h}` }))
+      : this.keep(boardTexture(w, h, { aniso, ...o })));
     const mat = (o) => this.keep(new THREE.MeshStandardMaterial({ roughness: 0.92, ...o }));
-    const edge = mat({ map: this.keep(fluteTexture(aniso)) });
+    const edge = mat({ map: share('flute', () => fluteTexture(aniso)) });
+    // prints.key: the outer print doesn't depend on this carton (shareable); no key with a print: carton-specific
     const board = (w, h, prints = {}, flutes = 'y', face = '') => [
-      mat({ map: tex(w, h, { seed: seed + w + h + 'o', print: prints.outer, flutes, face }), roughness: skin.roughness ?? 0.92 }),
-      mat({ map: tex(w, h, { seed: seed + w + h + 'i', inner: true, flutes }) }),
+      mat({ map: tex(w, h, { seed: seed + w + h + 'o', print: prints.outer, flutes, face }, prints.outer && !prints.key ? null : prints.key ?? 'plain'), roughness: skin.roughness ?? 0.92 }),
+      mat({ map: tex(w, h, { seed: seed + w + h + 'i', inner: true, flutes }, 'inner') }),
     ];
 
     // micrographics: ink-only decals with their own high-res canvases (the board textures are too coarse)
@@ -960,10 +991,10 @@ export class Carton {
 
     // walls (front/back one board thicker so the major flaps hinge above the minor ones) and floor
     const fbH = top + T;
-    const [frontO, frontI] = board(2 * X, fbH, { outer: withFragile ? fragile : null }, 'y', 'front');
+    const [frontO, frontI] = board(2 * X, fbH, { outer: withFragile ? fragile : null, key: withFragile ? 'fragile' : 'plain' }, 'y', 'front');
     const front = slab([2 * X, fbH, T], 2, 1, frontO, frontI, edge);
     front.position.set(0, fbH / 2, D / 2 + T / 2);
-    const [backO, backI] = board(2 * X, fbH, { outer: certificate }, 'y', 'back');
+    const [backO, backI] = board(2 * X, fbH, { outer: certificate, key: 'certificate' }, 'y', 'back');
     const back = slab([2 * X, fbH, T], 2, -1, backO, backI, edge);
     back.position.set(0, fbH / 2, -D / 2 - T / 2);
     // right side wall: packing list under small "this way up" arrows; left: big arrows, recycle mark, lot code
@@ -985,7 +1016,7 @@ export class Carton {
       },
     };
     const sides = [1, -1].map((s) => {
-      const [o, i] = board(D, top, { outer: sidePrints[s] }, 'y', 'side');
+      const [o, i] = board(D, top, { outer: sidePrints[s], key: s > 0 ? 'arrows' : null }, 'y', 'side');
       const m = slab([T, top, D], 0, s, o, i, edge);
       m.position.set(s * (W / 2 + T / 2), top / 2, 0);
       return m;
@@ -1027,8 +1058,8 @@ export class Carton {
 
     // packing tape along the seam, over the end walls; it is slit along the seam first
     const tw = Math.min(0.75, D * 0.26);
-    const tapeMat = mat({ map: this.keep(tapeTexture(false, aniso)), transparent: true, roughness: skin.tape.roughness, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
-    const tabMat = mat({ map: this.keep(tapeTexture(true, aniso)), transparent: true, roughness: skin.tape.roughness, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+    const tapeMat = mat({ map: share('tape', () => tapeTexture(false, aniso)), transparent: true, roughness: skin.tape.roughness, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+    const tabMat = mat({ map: share('tape-tab', () => tapeTexture(true, aniso)), transparent: true, roughness: skin.tape.roughness, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
     const plane = (w, h, m) => {
       const p = new THREE.Mesh(this.keep(new THREE.PlaneGeometry(w, h)), m);
       p.receiveShadow = true;
@@ -1138,6 +1169,8 @@ export class Carton {
   dispose() {
     this.root.traverse((o) => o.geometry?.dispose());
     for (const o of this.disposables) o.dispose();
+    for (const t of this.shared) releaseShared(t);
+    this.shared = [];
   }
 }
 

@@ -1,8 +1,10 @@
 // Shared 3D viewer core for the archive viewer (index.html / app.js) and the drops page (drops/): renderer,
 // scene, lights, ground, orbit controls with the "lift" (look at a model from underneath), render on demand,
-// framing helpers, the foldable film box model and texture loading.
+// framing helpers, the foldable film box model with its lazy texture loading (wireframe shimmer until the
+// textures arrive) and the ?debug overlay.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
+import { isPreview } from './drop-clock.js';
 
 export const deg = THREE.MathUtils.degToRad;
 export const ease = (t) => t * t * (3 - 2 * t);
@@ -10,6 +12,10 @@ export const clamp01 = (t) => Math.min(1, Math.max(0, t));
 const INSIDE_COLOR = 0xd8d1c4;
 const LIFT_EL = 5;   // degrees; ±1° hysteresis
 const LIFT_MS = 500;
+// ?debug=1: stats overlay (draw calls, GPU memory, bytes fetched); ?debug=slow: film-box textures arrive 1.5 s
+// late (preview hosts only) to look at the loading state
+const DEBUG = new URLSearchParams(location.search).get('debug');
+const SLOW_MS = DEBUG === 'slow' && isPreview ? 1500 : 0;
 
 // ---------- stage ----------
 // reserveBottom / reserveTop: px of the window covered by UI, so the projection centre sits in the free area.
@@ -182,13 +188,15 @@ export function createStage({ reserveBottom = () => 0, reserveTop = () => 0, gro
   function loop(tick) {
     renderer.setAnimationLoop((now) => {
       const busy = tick(now);
+      const loading = stepModels(now);
       const lifting = syncLift(false, now);
-      if (controls.update() || busy || lifting || dirty) {
+      if (controls.update() || busy || loading || lifting || dirty) {
         dirty = false;
         renderer.render(scene, camera);
       }
     });
   }
+  if (DEBUG === '1') debugOverlay(renderer);
 
   return stage;
 }
@@ -233,44 +241,139 @@ function panelGeometry(bounds, [u0, v0, u1, v1]) {
   return g;
 }
 
-function alphaAsLuminance(image) {
-  const c = document.createElement('canvas');
-  c.width = image.width;
-  c.height = image.height;
-  const ctx = c.getContext('2d');
-  ctx.drawImage(image, 0, 0);
-  const d = ctx.getImageData(0, 0, c.width, c.height);
-  const p = d.data;
-  for (let i = 0; i < p.length; i += 4) p[i] = p[i + 1] = p[i + 2] = p[i + 3], p[i + 3] = 255;
-  ctx.putImageData(d, 0, 0);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.NoColorSpace;
+// ---------- debug overlay ----------
+function debugOverlay(renderer) {
+  globalThis.__fb3dRenderer = renderer;
+  let bytes = 0;
+  let requests = 0;
+  new PerformanceObserver((list) => {
+    for (const e of list.getEntries()) {
+      bytes += e.transferSize || 0;
+      requests++;
+    }
+  }).observe({ type: 'resource', buffered: true });
+  const box = document.createElement('pre');
+  box.style.cssText = 'position:fixed;left:8px;bottom:8px;margin:0;padding:6px 8px;font:11px/1.4 ui-monospace,monospace;'
+    + 'background:rgba(255,255,255,.85);border-radius:6px;pointer-events:none;z-index:99';
+  document.body.append(box);
+  setInterval(() => {
+    const { memory: m, render: r } = renderer.info;
+    const heap = performance.memory ? `\nJS heap ${(performance.memory.usedJSHeapSize / 1048576).toFixed(1)} MB` : '';
+    box.textContent = `draw calls ${r.calls} · triangles ${r.triangles}\ngeometries ${m.geometries} · textures ${m.textures}\n`
+      + `fetched ${(bytes / 1048576).toFixed(2)} MB in ${requests} requests${heap}`;
+  }, 500);
+}
+
+// ---------- loading look: a wireframe with a shimmer band that fleshes out when the textures arrive ----------
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const SHIMMER = { time: { value: 0 }, motion: { value: reducedMotion.matches ? 0 : 1 } };
+reducedMotion.addEventListener('change', (e) => (SHIMMER.motion.value = e.matches ? 0 : 1));
+const REVEAL_MS = 450;
+const CROSSFADE_MS = 250;
+const WIRE_COLOR = new THREE.Color(0x5f5a52);
+const loading = new Set(); // models that are shimmering, fleshing out or crossfading: keep rendering
+function stepModels(now) {
+  if (!loading.size) return false;
+  SHIMMER.time.value = now / 1000;
+  for (const m of loading) if (!m.step(now)) loading.delete(m);
+  return true;
+}
+// the shimmer band and the flesh-out sweep run the same way: diagonally across the dieline (texture space)
+const SWEEP_GLSL = `float fb3dSweep(vec2 uv) { return (uv.x + 1.0 - uv.y) * 0.5; }
+float fb3dNoise(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`;
+const WIRE_VERTEX = 'varying vec2 vUv;\nvoid main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+const WIRE_FRAGMENT = `${SWEEP_GLSL}
+uniform float uTime, uMotion, uOpacity;
+uniform vec3 uColor;
+varying vec2 vUv;
+void main() {
+  float p = fract(uTime * 0.45) * 1.6 - 0.3;
+  float band = uMotion * exp(-pow((fb3dSweep(vUv) - p) * 8.0, 2.0));
+  gl_FragColor = vec4(uColor, uOpacity * (0.3 + 0.65 * band));
+}`;
+
+// a face material that can flesh out (uReveal 0 -> 1: fragments appear along the sweep) and crossfade from a
+// previous map (uPrev, uMix 0 -> 1). alphaOnly: the map only cuts the outline (plain inside colour, no inside scan).
+function fleshMaterial(params, fx, alphaOnly) {
+  const m = new THREE.MeshStandardMaterial(params);
+  if (alphaOnly) m.defines = { FB3D_ALPHA_ONLY: '' };
+  m.customProgramCacheKey = () => 'fb3d-flesh';
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, { uReveal: fx.reveal, uMix: fx.mix, uPrev: fx.prev, uMotion: SHIMMER.motion });
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>\nuniform float uReveal, uMix, uMotion;\nuniform sampler2D uPrev;\n${SWEEP_GLSL}`)
+      .replace('#include <map_fragment>', `#ifdef USE_MAP
+  vec4 texel = texture2D(map, vMapUv);
+  if (uMix < 1.0) texel = mix(texture2D(uPrev, vMapUv), texel, uMix);
+  #ifdef FB3D_ALPHA_ONLY
+  diffuseColor.a *= texel.a;
+  #else
+  diffuseColor *= texel;
+  #endif
+  if (uReveal < 1.0) {
+    float n = fb3dNoise(gl_FragCoord.xy);
+    if (mix(n, fb3dSweep(vMapUv) * 0.85 + 0.15 * n, uMotion) > uReveal) discard;
+  }
+#endif`);
+  };
+  return m;
+}
+
+const loader = new THREE.TextureLoader();
+const LOAD_TIMEOUT_MS = 20e3;
+const RETRY_MS = [1000, 3000, 8000, 20000, 30000]; // then every 30 s
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function loadTexture(url, aniso) {
+  if (SLOW_MS) await sleep(SLOW_MS);
+  let settled = false;
+  const req = loader.loadAsync(url).finally(() => (settled = true));
+  const t = await Promise.race([req, sleep(LOAD_TIMEOUT_MS).then(() => {
+    if (settled) return; // already decided
+    req.then((late) => late.dispose(), () => {}); // a late arrival is dropped; the next attempt asks again
+    throw new Error('timeout');
+  })]);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = aniso;
   return t;
 }
 
+// texture url of a box at a level: 'md' (~1024 px, <id>_md.webp) or 'full'; kind 'texture' | 'inside'
+export const textureUrl = (info, kind, level, base = '') => info[kind] && base + ((level === 'md' && info[`${kind}_md`]) || info[kind]);
+
+// A foldable film box. It starts as a wireframe of its panels (right shape and fold state straight away) with a
+// shimmer band; load(level) fetches the outside texture at that level ('md' | 'full'): the first one fleshes the
+// faces out along the shimmer's direction, later ones crossfade. The inside scan is only fetched while wanted
+// (wantInside: the box is partly unfolded). unload() frees the textures and shows the wireframe again.
+// centered: setFold centres the model on its parent's origin (drops: boxes held in a display) instead of
+// standing it on the ground. base prefixes the relative asset paths in boxes.json (drops/ uses '../').
 export class BoxModel {
-  // centered: setFold centres the model on its parent's origin (drops: boxes held in a display) instead of
-  // standing it on the ground
-  constructor(info, texture, insideTexture, { aniso = 1, centered = false } = {}) {
+  static instant = false; // no loading look (deterministic media frames)
+
+  constructor(info, { aniso = 1, centered = false, base = '' } = {}) {
     this.info = info;
     this.centered = centered;
+    this.aniso = aniso;
+    this.base = base;
     this.root = new THREE.Group();
     this.nodes = [];
-    for (const t of [texture, insideTexture]) {
-      if (!t) continue;
-      t.colorSpace = THREE.SRGBColorSpace;
-      t.anisotropy = aniso;
-    }
-    // inside texture: the inside scan warped into the outside texture's frame (same UVs, same alpha), so the
-    // back faces show the print on the card's other side, reading the right way round from the inside
-    const backLook = insideTexture
-      ? { map: insideTexture }
-      : { color: INSIDE_COLOR, alphaMap: alphaAsLuminance(texture.image) };
+    this.level = null;           // wanted texture level
+    this.insideWanted = false;
+    this.cur = { texture: null, inside: null }; // urls of the textures in use
+    this.pending = 0;
+    this.seq = { texture: 0, inside: 0 };
+    const reveal = { value: 0 };
+    this.fx = [0, 1].map(() => ({ reveal, mix: { value: 1 }, prev: { value: null } }));
     this.materials = [
-      new THREE.MeshStandardMaterial({ map: texture, alphaTest: 0.5, roughness: 0.55, side: THREE.FrontSide, shadowSide: THREE.DoubleSide }),
-      new THREE.MeshStandardMaterial({ ...backLook, alphaTest: 0.5, roughness: 0.9, side: THREE.BackSide }),
+      fleshMaterial({ alphaTest: 0.5, roughness: 0.55, side: THREE.FrontSide, shadowSide: THREE.DoubleSide }, this.fx[0], false),
+      fleshMaterial({ color: INSIDE_COLOR, alphaTest: 0.5, roughness: 0.9, side: THREE.BackSide }, this.fx[1], true),
     ];
+    this.wireMaterial = new THREE.ShaderMaterial({
+      vertexShader: WIRE_VERTEX, fragmentShader: WIRE_FRAGMENT, transparent: true, depthWrite: false,
+      uniforms: { uTime: SHIMMER.time, uMotion: SHIMMER.motion, uOpacity: { value: 1 }, uColor: { value: WIRE_COLOR } },
+    });
     const [outside, inside] = this.materials;
+    this.faces = [];
+    this.wires = [];
     const byId = {};
     for (const p of info.panels) {
       const bounds = panelBounds(p.size, p.hinge);
@@ -281,7 +384,16 @@ export class BoxModel {
       front.receiveShadow = true;
       const back = new THREE.Mesh(geo, inside);
       back.receiveShadow = true;
-      pivot.add(front, back);
+      // the panel's outline, sharing the face's vertices (and uvs, for the shimmer)
+      const edges = new THREE.BufferGeometry();
+      edges.setAttribute('position', geo.attributes.position);
+      edges.setAttribute('uv', geo.attributes.uv);
+      edges.setIndex([0, 1, 1, 3, 3, 2, 2, 0]);
+      const wire = new THREE.LineSegments(edges, this.wireMaterial);
+      front.visible = back.visible = false;
+      pivot.add(front, back, wire);
+      this.faces.push(front, back);
+      this.wires.push(wire);
       const node = { p, pivot, bounds, base: new THREE.Vector3() };
       if (p.parent) {
         const parent = byId[p.parent];
@@ -295,6 +407,154 @@ export class BoxModel {
     }
     // the dieline stands up from the ground while the strip wraps
     this.liftStage = info.panels.find((p) => p.role === 'wall' && p.parent)?.stage ?? [0, 1];
+  }
+
+  get loaded() {
+    return !!this.cur.texture;
+  }
+
+  // fetch the textures for `level` ('md' | 'full'); resolves once they are in use (or superseded)
+  load(level) {
+    this.level = level;
+    return this.sync();
+  }
+
+  // the inside scan is only fetched while it can be seen (box partly unfolded)
+  wantInside(on) {
+    if (this.insideWanted === on || !this.info.inside) return;
+    this.insideWanted = on;
+    if (this.level) this.sync();
+  }
+
+  sync() {
+    const want = {
+      texture: this.level && textureUrl(this.info, 'texture', this.level, this.base),
+      inside: this.level && this.insideWanted ? textureUrl(this.info, 'inside', this.level, this.base) : null,
+    };
+    this.inflight ??= {};
+    return Promise.all(['texture', 'inside'].map(async (kind) => {
+      const url = want[kind];
+      if (url && url === this.inflight[kind]) return;   // already on its way
+      const seq = ++this.seq[kind];                // supersedes anything in flight
+      this.inflight[kind] = null;
+      if (url === this.cur[kind]) return;
+      if (!url) return this.apply(kind, null, null);
+      this.inflight[kind] = url;
+      this.pending++;
+      loading.add(this);
+      try {
+        // a box never stays a wireframe: failed or stalled loads are retried with backoff, alternating with the
+        // other size of the same texture, for as long as the box wants it
+        const other = textureUrl(this.info, kind, this.level === 'md' ? 'full' : 'md', this.base);
+        for (let attempt = 0; ; attempt++) {
+          const u = attempt % 2 && other ? other : url;
+          try {
+            const tex = await loadTexture(u, this.aniso);
+            if (this.disposed || seq !== this.seq[kind]) return tex.dispose();
+            return this.apply(kind, tex, url);
+          } catch (e) {
+            if (this.disposed || seq !== this.seq[kind]) return;
+            console.warn(`box ${this.info.id}: ${u} failed (${e.message ?? e.type ?? e}), retrying`);
+            await sleep(RETRY_MS[Math.min(attempt, RETRY_MS.length - 1)]);
+            if (this.disposed || seq !== this.seq[kind]) return;
+          }
+        }
+      } finally {
+        this.pending--;
+        if (seq === this.seq[kind]) this.inflight[kind] = null;
+      }
+    }));
+  }
+
+  apply(kind, tex, url) {
+    const [outside, back] = this.materials;
+    const now = performance.now();
+    if (kind === 'texture') {
+      const old = outside.map;
+      outside.map = tex;
+      if (!this.cur.inside) back.map = tex; // plain inside colour, cut by the outside's alpha
+      outside.needsUpdate = back.needsUpdate = true;
+      if (!old) {
+        // first textures: the faces flesh out while the wireframe fades
+        for (const f of this.faces) f.visible = true;
+        this.revealStart = BoxModel.instant ? now - REVEAL_MS : now;
+        this.fx[0].reveal.value = 0;
+      } else if (tex) {
+        this.crossfade(0, old, now);
+      } else {
+        old.dispose();
+      }
+    } else {
+      const old = this.cur.inside ? back.map : null;
+      back.map = tex ?? outside.map;
+      back.color.set(tex ? 0xffffff : INSIDE_COLOR);
+      back.defines = tex ? {} : { FB3D_ALPHA_ONLY: '' };
+      back.needsUpdate = true;
+      if (old && tex) this.crossfade(1, old, now);
+      else old?.dispose();
+    }
+    this.cur[kind] = url;
+    loading.add(this);
+  }
+
+  crossfade(i, old, now) {
+    const fx = this.fx[i];
+    if (fx.prev.value) fx.prev.value.dispose(); // a crossfade still running: drop its old end
+    fx.prev.value = old;
+    fx.mix.value = 0;
+    fx.start = now;
+  }
+
+  // one frame of the loading look; false once there's nothing left to animate
+  step(now) {
+    let busy = this.pending > 0 && this.wires[0].visible && SHIMMER.motion.value > 0;
+    if (this.revealStart !== undefined) {
+      const k = clamp01((now - this.revealStart) / REVEAL_MS);
+      this.fx[0].reveal.value = k;
+      this.wireMaterial.uniforms.uOpacity.value = 1 - k;
+      if (k >= 1) {
+        this.revealStart = undefined;
+        for (const w of this.wires) w.visible = false;
+      } else busy = true;
+    }
+    for (const fx of this.fx) {
+      if (fx.start === undefined) continue;
+      fx.mix.value = clamp01((now - fx.start) / CROSSFADE_MS);
+      if (fx.mix.value >= 1) {
+        fx.prev.value?.dispose();
+        fx.prev.value = null;
+        fx.start = undefined;
+      } else busy = true;
+    }
+    return busy;
+  }
+
+  // free the textures; the wireframe stands in until load() is called again
+  unload() {
+    if (!this.level && !this.cur.texture) return;
+    this.level = null;
+    this.seq.texture++;
+    this.seq.inside++;
+    this.inflight = {};
+    for (const fx of this.fx) {
+      fx.prev.value?.dispose();
+      fx.prev.value = null;
+      fx.start = undefined;
+      fx.mix.value = 1;
+    }
+    const [outside, back] = this.materials;
+    outside.map?.dispose();
+    if (this.cur.inside) back.map?.dispose();
+    outside.map = back.map = null;
+    back.color.set(INSIDE_COLOR);
+    back.defines = { FB3D_ALPHA_ONLY: '' };
+    outside.needsUpdate = back.needsUpdate = true;
+    this.cur = { texture: null, inside: null };
+    this.revealStart = undefined;
+    this.fx[0].reveal.value = 0;
+    for (const f of this.faces) f.visible = false;
+    for (const w of this.wires) w.visible = true;
+    this.wireMaterial.uniforms.uOpacity.value = 1;
   }
 
   setFold(t) {
@@ -325,40 +585,18 @@ export class BoxModel {
   }
 
   dispose() {
+    this.unload();
+    this.disposed = true;
+    loading.delete(this);
     this.root.traverse((o) => o.geometry?.dispose());
-    for (const m of this.materials) {
-      m.map?.dispose();
-      m.alphaMap?.dispose();
-      m.dispose();
-    }
+    for (const m of this.materials) m.dispose();
+    this.wireMaterial.dispose();
   }
-}
-
-// ---------- textures ----------
-const loader = new THREE.TextureLoader();
-const imageLoader = new THREE.ImageLoader();
-
-// a box's outside (+ inside, if it has one) textures; `base` prefixes the relative asset paths in boxes.json
-// (drops/ uses '../'); max: downscale to this many px (many boxes on screen at once)
-export async function loadBoxTextures(info, { base = '', max = 0 } = {}) {
-  return Promise.all([info.texture, info.inside].map((u) => u && (max ? smallTexture(base + u, max) : loader.loadAsync(base + u))));
-}
-
-async function smallTexture(url, max) {
-  const img = await imageLoader.loadAsync(url);
-  const s = Math.min(1, max / Math.max(img.width, img.height));
-  const c = document.createElement('canvas');
-  c.width = Math.round(img.width * s);
-  c.height = Math.round(img.height * s);
-  const ctx = c.getContext('2d');
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(img, 0, 0, c.width, c.height);
-  return new THREE.CanvasTexture(c);
 }
 
 // closed size of a box (fold 1, standing), from its geometry alone
 export function closedDims(info) {
-  const m = new BoxModel(info, new THREE.Texture(), new THREE.Texture());
+  const m = new BoxModel(info);
   m.setFold(1);
   const s = m.bounds().getSize(new THREE.Vector3());
   m.dispose();

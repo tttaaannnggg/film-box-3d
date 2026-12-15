@@ -9,7 +9,7 @@ const SEALED = { W: 2.9, D: 2.4, Hin: 2.0 }; // inner size of a sealed pack (con
 const FLOOR = 0.07;    // carton board thickness: packs stand on the shipper's floor
 const SLOT_GAP = 0.04; // play between packs in the shipper (a few mm)
 const LANE_GAP = 5;    // between week groups along the timeline
-const FAR_RES = 0.45;  // texture resolution of cartons seen from a distance
+export const FAR_RES = 0.45;  // texture resolution of cartons seen from a distance
 const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 

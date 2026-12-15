@@ -1,6 +1,6 @@
 // Archive viewer: one film box at a time, picker, fold slider, orbit (incl. underneath).
 import * as THREE from 'three';
-import { BoxModel, clamp01, createStage, loadBoxTextures } from './viewer.js';
+import { BoxModel, clamp01, createStage } from './viewer.js';
 import { dropped } from './drop-clock.js';
 
 const params = new URLSearchParams(location.search);
@@ -64,29 +64,36 @@ function setLabel(b) {
   stage.resize(); // bar height may have changed
 }
 
+// the box is there at once as a shimmering wireframe; the medium texture fleshes it out, then the full one
+// crossfades in. Only the selected box's textures are fetched; the inside scan only once the box is unfolded.
 async function loadBox(info, fold, az, elev) {
   const seq = ++loadSeq;
   setLabel(info);
-  // only the selected box's textures are fetched
-  const [texture, insideTexture] = await loadBoxTextures(info);
-  if (seq !== loadSeq) return [texture, insideTexture].forEach((t) => t?.dispose()); // a newer pick won
   if (model) {
     lifted.remove(model.root);
     model.dispose();
   }
-  model = new BoxModel(info, texture, insideTexture, { aniso: stage.aniso });
+  model = new BoxModel(info, { aniso: stage.aniso });
   lifted.add(model.root);
   anim = null;
   ui.fold.value = fold;
-  model.setFold(fold);
+  setFold(fold);
   stage.frameSphere(model.bounds(), az, elev);
   stage.syncLift(true);
   syncUrl();
+  const m = model;
+  await m.load('md');
+  if (seq === loadSeq) m.load('full');
+}
+
+function setFold(t) {
+  model.setFold(t);
+  model.wantInside(t < 0.999);
 }
 
 ui.fold.addEventListener('input', () => {
   anim = null;
-  model?.setFold(+ui.fold.value);
+  if (model) setFold(+ui.fold.value);
   stage.invalidate();
 });
 ui.fold.addEventListener('change', syncUrl);
@@ -100,7 +107,7 @@ stage.loop((now) => {
   const k = clamp01((now - anim.start) / 1000 / (PLAY_SECONDS * Math.abs(anim.to - anim.from) || 1));
   const t = anim.from + (anim.to - anim.from) * k;
   ui.fold.value = t;
-  model.setFold(t);
+  setFold(t);
   if (k >= 1) {
     anim = null;
     syncUrl();
@@ -111,29 +118,64 @@ stage.loop((now) => {
 // ---------- picker ----------
 // only boxes whose drop has passed: boxes.json also lists scheduled ones (their thumbs/textures are never requested)
 const boxes = (await (await fetch('boxes.json')).json()).boxes.filter((b) => dropped(b.drop));
-const cards = boxes.map((b) => {
+const searchText = (b) => `${b.brand} ${b.product} ${b.format} ${b.iso} ${b.process} ${b.id}`.toLowerCase();
+
+// The grid is paginated: cards are created a page at a time as the end of the list scrolls into view, and a
+// card's thumbnail is requested only once the card itself is (nearly) visible in the open picker.
+const PAGE = 48;
+let shown = boxes;  // the search result
+let rendered = 0;   // cards of `shown` in the grid
+const thumbs = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    e.target.src = e.target.dataset.src;
+    thumbs.unobserve(e.target);
+  }
+}, { root: ui.grid, rootMargin: '150px 0px' });
+const sentinel = el('div', 'more', '');
+const more = new IntersectionObserver((entries) => entries.at(-1).isIntersecting && renderPage(), { root: ui.grid, rootMargin: '300px 0px' });
+
+function card(b) {
   const btn = el('button', '', '');
   btn.type = 'button';
+  btn.dataset.id = b.id;
+  btn.setAttribute('aria-current', b.id === model?.info.id);
   const img = el('img', '', '');
-  img.loading = 'lazy'; // thumbnails load only once the picker is open
+  img.loading = 'lazy';
+  img.decoding = 'async';
   img.alt = '';
   img.dataset.src = b.thumb;
+  thumbs.observe(img);
   btn.append(img, el('b', '', b.brand), el('span', '', b.product), el('span', '', b.format));
-  btn.dataset.search = `${b.brand} ${b.product} ${b.format} ${b.iso} ${b.process} ${b.id}`.toLowerCase();
   btn.addEventListener('click', () => {
     closePicker();
     if (b.id !== model?.info.id) loadBox(b, 1, 35, 22);
   });
-  ui.grid.append(btn);
-  return { b, btn, img };
-});
+  return btn;
+}
+
+function renderPage() {
+  if (ui.picker.hidden || rendered >= shown.length) return;
+  ui.grid.append(...shown.slice(rendered, rendered + PAGE).map(card), sentinel); // the sentinel stays last
+  rendered = Math.min(shown.length, rendered + PAGE);
+  // re-arm: a fresh observation reports at once if the sentinel is still in reach (no scroll needed)
+  more.unobserve(sentinel);
+  more.observe(sentinel);
+}
+
+function filter() {
+  const words = ui.q.value.toLowerCase().split(/\s+/).filter(Boolean);
+  shown = words.length ? boxes.filter((b) => words.every((w) => searchText(b).includes(w))) : boxes;
+  for (const img of ui.grid.querySelectorAll('img')) thumbs.unobserve(img);
+  ui.grid.replaceChildren();
+  rendered = 0;
+  renderPage();
+}
 
 function openPicker() {
-  for (const c of cards) {
-    if (!c.img.src) c.img.src = c.img.dataset.src;
-    c.btn.setAttribute('aria-current', c.b.id === model?.info.id);
-  }
   ui.picker.hidden = false;
+  if (!rendered) renderPage();
+  for (const btn of ui.grid.querySelectorAll('button')) btn.setAttribute('aria-current', btn.dataset.id === model?.info.id);
   if (matchMedia('(pointer: fine)').matches) ui.q.focus();
 }
 function closePicker() {
@@ -142,12 +184,9 @@ function closePicker() {
 ui.pick.addEventListener('click', openPicker);
 ui.close.addEventListener('click', closePicker);
 addEventListener('keydown', (e) => e.key === 'Escape' && closePicker());
-ui.q.addEventListener('input', () => {
-  const words = ui.q.value.toLowerCase().split(/\s+/).filter(Boolean);
-  for (const c of cards) c.btn.hidden = !words.every((w) => c.btn.dataset.search.includes(w));
-});
+ui.q.addEventListener('input', filter);
 ui.q.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') cards.find((c) => !c.btn.hidden)?.btn.click();
+  if (e.key === 'Enter') ui.grid.querySelector('button')?.click();
 });
 
 const initial = boxes.find((b) => b.id === params.get('box')) ?? boxes[0];
