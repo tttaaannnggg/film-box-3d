@@ -15,8 +15,48 @@ const GAP = 0.035;       // between packed film boxes
 const CLEAR = 0.05;      // film boxes to carton walls / lid
 const FLUTE = 0.15;      // corrugation pitch
 const PPU = 150;         // board texture px per world unit
-const KRAFT = '#b0855a';
-const INK = 'rgba(38,28,22,0.82)';
+
+// Carton skins: board colour + fibre noise, print inks, tape, cut edge. The inside of the board is plain kraft
+// in every skin (only the outer liner is coloured/printed); the thermal label stays white.
+const KRAFT_EDGE = { cavity: '#4a3119', medium: '#a7794b' };
+const CLEAR_TAPE = { fill: 'rgba(236,240,242,0.26)', light: '255,255,255', dark: '150,160,165', edge: 'rgba(150,160,165,0.3)', roughness: 0.15 };
+export const SKINS = {
+  kraft: {
+    board: '#b0855a', grain: 20, fibreDark: '92,58,26', fibreLight: '232,200,152', fibre: 1, speck: '60,38,18', flute: 'rgba(70,45,20,0.05)',
+    ink: 'rgba(38,28,22,0.82)', accent: 'rgba(176,38,30,0.85)', arrows: 'rgba(38,28,22,0.82)', micro: 'rgba(30,22,16,0.9)',
+    tape: { fill: 'rgba(196,150,86,0.78)', light: '255,240,210', dark: '110,70,25', edge: 'rgba(120,80,30,0.25)', roughness: 0.32 },
+    edge: { ...KRAFT_EDGE, liner: '#b8895a' },
+  },
+  white: {
+    board: '#efe9df', grain: 7, fibreDark: '170,160,145', fibreLight: '255,255,250', fibre: 0.45, speck: '150,140,125', flute: 'rgba(120,110,95,0.035)',
+    ink: 'rgba(20,20,20,0.9)', accent: 'rgba(20,20,20,0.9)', arrows: 'rgba(20,20,20,0.9)', micro: 'rgba(15,15,15,0.92)',
+    tape: CLEAR_TAPE, edge: { ...KRAFT_EDGE, liner: '#ece6dc' },
+  },
+  te: {
+    board: '#d8d5cf', grain: 9, fibreDark: '150,146,140', fibreLight: '245,243,238', fibre: 0.55, speck: '120,118,112', flute: 'rgba(90,88,84,0.04)',
+    ink: 'rgba(18,18,18,0.92)', accent: 'rgba(255,95,0,0.95)', arrows: 'rgba(255,95,0,0.95)', micro: 'rgba(18,18,18,0.92)',
+    tape: { fill: 'rgba(255,95,0,0.9)', light: '255,200,160', dark: '180,60,0', edge: 'rgba(200,70,0,0.4)', roughness: 0.3 },
+    edge: { ...KRAFT_EDGE, liner: '#d4d1cb' },
+  },
+  kodak: {
+    board: '#f7b500', grain: 9, fibreDark: '170,110,0', fibreLight: '255,225,120', fibre: 0.5, speck: '150,95,0', flute: 'rgba(140,80,0,0.05)',
+    ink: 'rgba(18,18,18,0.92)', accent: 'rgba(215,25,32,0.95)', arrows: 'rgba(215,25,32,0.95)', micro: 'rgba(18,18,18,0.92)',
+    tape: CLEAR_TAPE, edge: { ...KRAFT_EDGE, liner: '#f2b000' },
+  },
+  fuji: {
+    board: '#00843d', grain: 9, fibreDark: '0,70,30', fibreLight: '80,170,110', fibre: 0.5, speck: '0,60,25', flute: 'rgba(0,40,15,0.06)',
+    ink: 'rgba(250,250,245,0.92)', accent: 'rgba(250,250,245,0.92)', arrows: 'rgba(250,250,245,0.92)', micro: 'rgba(250,250,245,0.95)',
+    tape: CLEAR_TAPE, edge: { ...KRAFT_EDGE, liner: '#00803b' },
+  },
+  ilford: {
+    board: '#1d1d1d', grain: 8, fibreDark: '0,0,0', fibreLight: '95,95,95', fibre: 0.4, speck: '0,0,0', flute: 'rgba(0,0,0,0.08)',
+    ink: 'rgba(240,240,235,0.9)', accent: 'rgba(240,240,235,0.9)', arrows: 'rgba(240,240,235,0.9)', micro: 'rgba(240,240,235,0.92)',
+    tape: { fill: 'rgba(176,179,184,0.92)', light: '245,245,250', dark: '90,92,96', edge: 'rgba(90,90,95,0.4)', roughness: 0.25 },
+    edge: { cavity: '#17120d', medium: '#5a4a3a', liner: '#1e1e1e' },
+  },
+};
+// skin of the carton being built; set by the ReleasePack constructor, which generates all textures synchronously
+let skin = SKINS.kraft;
 
 // seeded PRNG (cyrb-ish hash -> mulberry32) so a release's carton looks the same on every load
 function rng(seed) {
@@ -35,19 +75,19 @@ function canvas(w, h) {
 }
 
 // ---------- textures ----------
-let tile = null;
-function kraftTile() {
-  if (tile) return tile;
+const tiles = new Map(); // skin -> 512 px repeating board tile
+function boardTile(sk) {
+  if (tiles.has(sk)) return tiles.get(sk);
   const n = 512;
   const c = canvas(n, n);
   const ctx = c.getContext('2d');
   const r = rng('kraft');
-  ctx.fillStyle = KRAFT;
+  ctx.fillStyle = sk.board;
   ctx.fillRect(0, 0, n, n);
   const img = ctx.getImageData(0, 0, n, n);
   const p = img.data;
   for (let i = 0; i < p.length; i += 4) {
-    const v = (r() - 0.5) * 20;
+    const v = (r() - 0.5) * sk.grain;
     p[i] += v;
     p[i + 1] += v * 0.9;
     p[i + 2] += v * 0.75;
@@ -57,7 +97,7 @@ function kraftTile() {
   for (let i = 0; i < 3200; i++) {
     const x = r() * n, y = r() * n, len = 3 + r() * 18, a = (r() - 0.5) * 0.8;
     const dark = r() < 0.6;
-    ctx.strokeStyle = dark ? `rgba(92,58,26,${0.07 + r() * 0.16})` : `rgba(232,200,152,${0.07 + r() * 0.18})`;
+    ctx.strokeStyle = dark ? `rgba(${sk.fibreDark},${(0.07 + r() * 0.16) * sk.fibre})` : `rgba(${sk.fibreLight},${(0.07 + r() * 0.18) * sk.fibre})`;
     ctx.lineWidth = 0.5 + r() * 0.9;
     const dx = Math.cos(a) * len, dy = Math.sin(a) * len;
     for (const ox of [0, -n]) for (const oy of [0, -n]) {
@@ -68,10 +108,11 @@ function kraftTile() {
     }
   }
   for (let i = 0; i < 500; i++) {
-    ctx.fillStyle = `rgba(60,38,18,${0.15 + r() * 0.35})`;
+    ctx.fillStyle = `rgba(${sk.speck},${(0.15 + r() * 0.35) * sk.fibre})`;
     ctx.fillRect(r() * n, r() * n, 0.8 + r() * 1.6, 0.8 + r() * 1.2);
   }
-  return (tile = c);
+  tiles.set(sk, c);
+  return c;
 }
 
 function finishTexture(c, aniso) {
@@ -81,8 +122,9 @@ function finishTexture(c, aniso) {
   return t;
 }
 
-// one face of a board panel: kraft, faint flute shadows along `flutes` ('x' | 'y'), darker towards the edges
+// one face of a board panel: the skin's board (inside: plain kraft), faint flute shadows along `flutes` ('x' | 'y')
 function boardTexture(w, h, { inner = false, flutes = 'y', seed = '', print = null, aniso = 1 }) {
+  const sk = inner ? SKINS.kraft : skin;
   const s = Math.min(1, 1024 / (Math.max(w, h) * PPU));
   const ppu = PPU * s;
   const c = canvas(w * ppu, h * ppu);
@@ -91,7 +133,7 @@ function boardTexture(w, h, { inner = false, flutes = 'y', seed = '', print = nu
   ctx.save();
   ctx.translate(-r() * 512, -r() * 512);
   ctx.scale(s, s);
-  ctx.fillStyle = ctx.createPattern(kraftTile(), 'repeat');
+  ctx.fillStyle = ctx.createPattern(boardTile(sk), 'repeat');
   ctx.fillRect(0, 0, (c.width + 512) / s, (c.height + 512) / s);
   ctx.restore();
   if (inner) {
@@ -101,42 +143,26 @@ function boardTexture(w, h, { inner = false, flutes = 'y', seed = '', print = nu
   // the flutes behind the liner show through as faint stripes
   const pitch = FLUTE * ppu;
   const along = flutes === 'y' ? c.width : c.height;
+  ctx.fillStyle = sk.flute;
   for (let x = r() * pitch; x < along; x += pitch) {
-    ctx.fillStyle = 'rgba(70,45,20,0.05)';
     if (flutes === 'y') ctx.fillRect(x, 0, pitch * 0.45, c.height);
     else ctx.fillRect(0, x, c.width, pitch * 0.45);
-  }
-  const e = Math.min(c.width, c.height, 0.35 * ppu);
-  const edge = (x0, y0, x1, y1) => {
-    const g = ctx.createLinearGradient(x0, y0, x1, y1);
-    g.addColorStop(0, 'rgba(70,40,14,0.32)');
-    g.addColorStop(1, 'rgba(70,40,14,0)');
-    return g;
-  };
-  for (const [g, rect] of [
-    [edge(0, 0, e, 0), [0, 0, e, c.height]],
-    [edge(c.width, 0, c.width - e, 0), [c.width - e, 0, e, c.height]],
-    [edge(0, 0, 0, e), [0, 0, c.width, e]],
-    [edge(0, c.height, 0, c.height - e), [0, c.height - e, c.width, e]],
-  ]) {
-    ctx.fillStyle = g;
-    ctx.fillRect(...rect);
   }
   print?.(ctx, c.width, c.height, ppu, r);
   return finishTexture(c, aniso);
 }
 
 // cut edge of corrugated board: two liners with the fluted medium between, repeating along u
-let fluteCanvas = null;
+const fluteCanvases = new Map(); // skin -> canvas
 function fluteTexture(aniso) {
-  if (!fluteCanvas) {
+  if (!fluteCanvases.has(skin)) {
     const w = 256, h = 64, period = w / 4;
     const c = canvas(w, h);
     const ctx = c.getContext('2d');
-    ctx.fillStyle = '#4a3119';
+    ctx.fillStyle = skin.edge.cavity;
     ctx.fillRect(0, 0, w, h);
     const liner = h * 0.17;
-    ctx.strokeStyle = '#a7794b';
+    ctx.strokeStyle = skin.edge.medium;
     ctx.lineWidth = h * 0.09;
     ctx.beginPath();
     for (let x = 0; x <= w; x++) {
@@ -144,15 +170,15 @@ function fluteTexture(aniso) {
       x ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
     }
     ctx.stroke();
-    ctx.fillStyle = '#b8895a';
+    ctx.fillStyle = skin.edge.liner;
     ctx.fillRect(0, 0, w, liner);
     ctx.fillRect(0, h - liner, w, liner);
     ctx.fillStyle = 'rgba(60,35,12,0.35)';
     ctx.fillRect(0, liner, w, 1.5);
     ctx.fillRect(0, h - liner - 1.5, w, 1.5);
-    fluteCanvas = c;
+    fluteCanvases.set(skin, c);
   }
-  const t = finishTexture(fluteCanvas, aniso);
+  const t = finishTexture(fluteCanvases.get(skin), aniso);
   t.wrapS = THREE.RepeatWrapping;
   return t;
 }
@@ -175,8 +201,8 @@ function upArrows(ctx, w, h, ppu, r, { x = 0.5, y = 0.3, size = 0.55, cap = 0.32
   const u = Math.min(size * ppu, h * cap);
   const x0 = w * x, y0 = h * y;
   stamp(ctx, r, (s) => {
-    s.strokeStyle = INK;
-    s.fillStyle = INK;
+    s.strokeStyle = skin.arrows;
+    s.fillStyle = skin.arrows;
     s.lineWidth = u * 0.06;
     s.strokeRect(x0 - u * 0.75, y0 - u * 0.55, u * 1.5, u * 1.1);
     for (const dx of [-0.3, 0.3]) {
@@ -197,8 +223,8 @@ function upArrows(ctx, w, h, ppu, r, { x = 0.5, y = 0.3, size = 0.55, cap = 0.32
 
 function recycleMark(ctx, x0, y0, rad, r) {
   stamp(ctx, r, (s) => {
-    s.strokeStyle = INK;
-    s.fillStyle = INK;
+    s.strokeStyle = skin.ink;
+    s.fillStyle = skin.ink;
     s.lineWidth = rad * 0.16;
     for (let k = 0; k < 3; k++) {
       // three chasing arrows on a circle
@@ -236,8 +262,8 @@ function certificate(ctx, w, h, ppu, r) {
   const rad = Math.min(0.7 * ppu, h * 0.3);
   const x0 = w * 0.28, y0 = h * 0.55;
   stamp(ctx, r, (s) => {
-    s.strokeStyle = INK;
-    s.fillStyle = INK;
+    s.strokeStyle = skin.ink;
+    s.fillStyle = skin.ink;
     s.lineWidth = rad * 0.04;
     s.beginPath();
     s.arc(x0, y0, rad, 0, Math.PI * 2);
@@ -276,8 +302,8 @@ function fragile(ctx, w, h, ppu, r) {
   stamp(ctx, r, (s) => {
     s.translate(w * 0.06 + u * 2.6, h * 0.5);
     s.rotate(deg(-5));
-    s.strokeStyle = 'rgba(176,38,30,0.85)';
-    s.fillStyle = 'rgba(176,38,30,0.85)';
+    s.strokeStyle = skin.accent;
+    s.fillStyle = skin.accent;
     s.lineWidth = u * 0.08;
     s.strokeRect(-u * 2.5, -u * 0.75, u * 5, u * 1.5);
     s.textAlign = 'center';
@@ -367,7 +393,6 @@ function labelTexture(release, count, aniso) {
 }
 
 // ---------- micrographics: fine print listing the contents ----------
-const MICRO_INK = 'rgba(30,22,16,0.9)';
 const MONO = '"DejaVu Sans Mono", Menlo, Consolas, monospace';
 const COND = '"DejaVu Sans Condensed", "Arial Narrow", "Roboto Condensed", system-ui, sans-serif';
 
@@ -376,7 +401,7 @@ function inkCanvas(w, h, ppu, max) {
   const s = Math.min(ppu, max / w, max / h);
   const c = canvas(w * s, h * s);
   const ctx = c.getContext('2d');
-  ctx.fillStyle = ctx.strokeStyle = MICRO_INK;
+  ctx.fillStyle = ctx.strokeStyle = skin.micro;
   return { c, ctx, W: c.width, H: c.height };
 }
 
@@ -496,13 +521,14 @@ function tapeTexture(zigzag, aniso) {
   const c = canvas(w, h);
   const ctx = c.getContext('2d');
   const r = rng('tape');
-  ctx.fillStyle = 'rgba(196,150,86,0.78)';
+  const t = skin.tape;
+  ctx.fillStyle = t.fill;
   ctx.fillRect(0, 0, w, h);
   for (let i = 0; i < 26; i++) {
-    ctx.fillStyle = r() < 0.5 ? 'rgba(255,240,210,0.10)' : 'rgba(110,70,25,0.08)';
+    ctx.fillStyle = r() < 0.5 ? `rgba(${t.light},0.10)` : `rgba(${t.dark},0.08)`;
     ctx.fillRect(r() * w, 0, 1 + r() * 3, h); // lengthwise sheen streaks (v runs along the tape)
   }
-  ctx.fillStyle = 'rgba(120,80,30,0.25)';
+  ctx.fillStyle = t.edge;
   ctx.fillRect(0, 0, 3, h);
   ctx.fillRect(w - 3, 0, 3, h);
   if (zigzag) {
@@ -668,7 +694,10 @@ function fanLayout(dims, pack) {
 // ---------- the pack ----------
 export class ReleasePack {
   // items: [{ id, dims: [w, h, d], brand, product, format, iso }] in release order
-  constructor(release, items, { aniso = 1 } = {}) {
+  // skin: a SKINS key (default kraft)
+  constructor(release, items, { aniso = 1, skin: skinName = 'kraft' } = {}) {
+    skin = SKINS[skinName] ?? SKINS.kraft;
+    this.skin = skin;
     this.release = release;
     this.items = items;
     this.root = new THREE.Group();
@@ -715,7 +744,7 @@ export class ReleasePack {
         const rad = Math.min(0.22 * ppu, h * 0.08);
         recycleMark(ctx, w * 0.2, h * 0.78, rad, r);
         stamp(ctx, r, (s) => {
-          s.fillStyle = INK;
+          s.fillStyle = skin.ink;
           s.textAlign = 'right';
           s.font = `bold ${rad * 0.55}px ${MONO}`;
           s.fillText(`LOT ${lot}`, w * 0.92, h * 0.8);
@@ -765,8 +794,8 @@ export class ReleasePack {
 
     // packing tape along the seam, over the end walls; it is slit along the seam first
     const tw = Math.min(0.75, D * 0.26);
-    const tapeMat = mat({ map: this.keep(tapeTexture(false, aniso)), transparent: true, roughness: 0.32, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
-    const tabMat = mat({ map: this.keep(tapeTexture(true, aniso)), transparent: true, roughness: 0.32, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+    const tapeMat = mat({ map: this.keep(tapeTexture(false, aniso)), transparent: true, roughness: skin.tape.roughness, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+    const tabMat = mat({ map: this.keep(tapeTexture(true, aniso)), transparent: true, roughness: skin.tape.roughness, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
     const plane = (w, h, m) => {
       const p = new THREE.Mesh(this.keep(new THREE.PlaneGeometry(w, h)), m);
       p.receiveShadow = true;

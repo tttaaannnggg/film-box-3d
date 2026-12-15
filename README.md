@@ -55,7 +55,10 @@ flutes, tape, thermal shipping label, carton marks and micrographics listing the
 canvases). Open (or the slider) slits the tape, swings the flaps and flies the boxes out into a display above
 the carton (~2.5 s). Clicking a box opens it in the normal viewer (`?box=<id>&from=<release>`, with a back
 link). The picker lists releases above the boxes. Release mode only fetches that release's textures, downscaled
-to 1024 px. `?ui=0` hides the controls (used by `tools/release_media.py`).
+to 1024 px. `?ui=0` hides the controls (used by `tools/release_media.py`). Carton look: `?skin=<name>` or a
+release's `"skin"` field (`release.py add … --skin NAME`), one of `kraft` (default), `white` (white-lined, black
+print, clear tape), `te` (warm grey, black + signal orange), `kodak` (yellow, red + black), `fuji` (green, white
+print), `ilford` (matte black, white print, silver tape); the shipping label stays white.
 
 ```sh
 python3 tools/release.py add 2026-12-16 00002_000 00008_000 00012_000 00018_000 00036_000

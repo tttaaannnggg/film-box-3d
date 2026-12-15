@@ -297,6 +297,7 @@ function syncUrl() {
   else if (model) q = new URLSearchParams({ box: model.info.id, fold: t, ...view(), ...(fromRelease && { from: fromRelease.id }) });
   else return;
   if (params.get('ui') === '0') q.set('ui', '0');
+  if (pack && params.has('skin')) q.set('skin', params.get('skin'));
   history.replaceState(null, '', `?${q}`);
 }
 controls.addEventListener('end', syncUrl);
@@ -440,7 +441,9 @@ async function showRelease(rel, open, az, elev, autoplay = false) {
   let entry = packs.get(rel.id);
   if (!entry) {
     const infos = rel.boxes.map((id) => boxById.get(id)).filter(Boolean);
-    const p = new ReleasePack(rel, infos.map((b) => ({ ...b, dims: closedDims(b) })), { aniso });
+    // carton skin: ?skin= overrides the release's own `skin` (default kraft)
+    const skin = params.get('skin') ?? rel.skin ?? 'kraft';
+    const p = new ReleasePack(rel, infos.map((b) => ({ ...b, dims: closedDims(b) })), { aniso, skin });
     // only this release's textures are fetched; boxes drop into the carton as they arrive
     const ready = Promise.all(infos.map(async (b, i) => {
       try {

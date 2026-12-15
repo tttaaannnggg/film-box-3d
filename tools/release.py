@@ -2,12 +2,13 @@
 """Maintain releases.json (newest first): the nightly "release packs" shown by the viewer (?release=<id>).
 
 Usage:
-  tools/release.py add <id> <box id> [<box id> ...] [--title TITLE] [--date YYYY-MM-DD]
+  tools/release.py add <id> <box id> [<box id> ...] [--title TITLE] [--date YYYY-MM-DD] [--skin NAME]
   tools/release.py rm <id>
   tools/release.py list
 
 `add` creates or replaces the entry <id>. Box ids must exist in boxes.json. The date defaults to <id> when it
-is a YYYY-MM-DD date, else today; the title defaults to "Release <date>". Stdlib only.
+is a YYYY-MM-DD date, else today; the title defaults to "Release <date>". --skin sets the carton look (a
+SKINS key in release.js; omitted = the viewer default, kraft; re-adding keeps the old skin). Stdlib only.
 """
 import argparse
 import datetime
@@ -20,6 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASES = os.path.join(ROOT, "releases.json")
 BOXES = os.path.join(ROOT, "boxes.json")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+SKINS = ("kraft", "white", "te", "kodak", "fuji", "ilford")  # keep in sync with SKINS in release.js
 
 
 def load():
@@ -54,6 +56,7 @@ def main():
     add.add_argument("boxes", nargs="+")
     add.add_argument("--title")
     add.add_argument("--date", type=valid_date)
+    add.add_argument("--skin", choices=SKINS)
     rm = sub.add_parser("rm", help="remove a release")
     rm.add_argument("id")
     sub.add_parser("list", help="print releases")
@@ -84,6 +87,9 @@ def main():
     date = a.date or (a.id if DATE.match(a.id) else datetime.date.today().isoformat())
     old = next((r for r in releases if r["id"] == a.id), None)
     entry = {"id": a.id, "title": a.title or (old and old["title"]) or f"Release {date}", "date": date, "boxes": a.boxes}
+    skin = a.skin or (old and old.get("skin"))
+    if skin:
+        entry["skin"] = skin
     releases = [entry if r is old else r for r in releases] if old else [entry] + releases
     save(releases)
     print(f"{'updated' if old else 'added'} {a.id}: {len(a.boxes)} boxes")
