@@ -29,7 +29,7 @@ from headless import screenshot  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOTS = os.path.join(ROOT, "shots")
-SEQUENCE_SECONDS = 3.8    # drops/drops.js PACK_SECONDS: unload (first 30 %) + opening
+SEQUENCE_SECONDS = 4.4    # drops: shipper opens, the pack comes out (first 28 %), forward, opens, film boxes come out
 HOLD_START_MS = 600
 HOLD_END_MS = 2200
 MAX_BYTES = 8 * 1024 * 1024

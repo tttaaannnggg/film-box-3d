@@ -20,6 +20,11 @@ const PPU = 150;         // board texture px per world unit
 // in every skin (only the outer liner is coloured/printed); the thermal label stays white.
 const KRAFT_EDGE = { cavity: '#4a3119', medium: '#a7794b' };
 const CLEAR_TAPE = { fill: 'rgba(236,240,242,0.26)', light: '255,255,255', dark: '150,160,165', edge: 'rgba(150,160,165,0.3)', roughness: 0.15 };
+// human-readable skin names (titles on the drops page)
+export const SKIN_NAMES = {
+  kraft: 'Kraft', white: 'White', te: 'Teenage Engineering', kodak: 'Kodak', fuji: 'Fuji', ilford: 'Ilford',
+  marathon: 'Marathon', nostromo: 'Nostromo', aperture: 'Aperture',
+};
 export const SKINS = {
   kraft: {
     board: '#b0855a', grain: 20, fibreDark: '92,58,26', fibreLight: '232,200,152', fibre: 1, speck: '60,38,18', flute: 'rgba(70,45,20,0.05)',
@@ -899,48 +904,21 @@ export function packLayout(dims) {
   return best;
 }
 
-// Display after opening: rows of standing boxes, fronts to +z, floating above the open carton like a bouquet
-// coming out of it: shortest row lowest, taller rows above, the whole wall tipped back a little towards the
-// (usually elevated) camera. pack: { top, z } = bottom of the lowest row, z of the display.
-function fanLayout(dims, pack) {
-  const n = dims.length;
-  const GX = 0.3, GY = 0.3;
-  const order = dims.map((d, i) => i).sort((a, b) => dims[a][1] - dims[b][1] || a - b);
-  const width = (ids) => ids.reduce((s, i) => s + dims[i][0], 0) + GX * (ids.length - 1);
-  const height = (ids) => Math.max(...ids.map((i) => dims[i][1]));
-  let best = null;
-  for (let R = 1; R <= n; R++) {
-    // split the height-sorted list into R rows of roughly equal width
-    const target = width(order) / R;
-    const rows = [[]];
-    for (const i of order) {
-      if (rows.at(-1).length && width(rows.at(-1)) + dims[i][0] / 2 > target && rows.length < R) rows.push([]);
-      rows.at(-1).push(i);
+// Contents taken out: standing on the ground in front of the carton, fronts to +z, spaced out in release order;
+// rows of at most 7, each further row nearer the viewer. z0: front edge of the carton.
+export function rowLayout(dims, z0, perRow = 7) {
+  const GX = 0.45, GZ = 0.9;
+  const out = [];
+  let z = z0 + 1.2;
+  for (let r = 0; r * perRow < dims.length; r++) {
+    const ids = dims.map((d, i) => i).slice(r * perRow, (r + 1) * perRow);
+    const depth = Math.max(...ids.map((i) => dims[i][2]));
+    let x = -(ids.reduce((s, i) => s + dims[i][0], 0) + GX * (ids.length - 1)) / 2;
+    for (const i of ids) {
+      out[i] = { pos: new THREE.Vector3(x + dims[i][0] / 2, dims[i][1] / 2, z + depth / 2), quat: new THREE.Quaternion() };
+      x += dims[i][0] + GX;
     }
-    const W = Math.max(...rows.map(width));
-    const H = rows.reduce((s, r) => s + height(r) + GY, 0) + pack.top;
-    const score = Math.abs(Math.log(W / H / 1.1)); // display + carton below: roughly as tall as wide
-    if (!best || score < best.score) best = { score, rows };
-  }
-  const out = new Array(n);
-  const tilt = deg(-9);
-  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt, 0, 0));
-  let y = pack.top;
-  for (const row of best.rows) {
-    // biggest in the middle, then alternating right/left
-    const byW = [...row].sort((a, b) => dims[b][0] - dims[a][0]);
-    const seq = [];
-    byW.forEach((i, k) => (k % 2 ? seq.unshift(i) : seq.push(i)));
-    const rh = height(seq);
-    let x = -width(seq) / 2;
-    for (const i of seq) {
-      const w = dims[i][0];
-      // row centre line; tipping back moves higher rows back
-      const cy = y + rh / 2;
-      out[i] = { pos: new THREE.Vector3(x + w / 2, cy, pack.z + (cy - pack.top) * Math.tan(tilt)), quat: q };
-      x += w + GX;
-    }
-    y += rh + GY;
+    z += depth + GZ;
   }
   return out;
 }
@@ -1186,11 +1164,10 @@ export class ReleasePack {
     this.root = this.carton.root;
     this.size = this.carton.size;
     const { top, Z } = this.size;
-    const flapD = this.carton.flapD;
 
-    // film box slots: packed pose (lying print-up) and display pose
+    // film box slots: packed pose (lying print-up, snug) and taken-out pose (standing in a row in front)
     const lie = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
-    const fan = fanLayout(dims, { top: top + 2 * T + flapD * 0.9 + 0.3, z: Z * 0.3 });
+    const fan = rowLayout(dims, Z);
     const order = [...pack.placed].sort((a, b) => b.y - a.y || b.z - a.z || a.x - b.x).map((p) => p.i); // top layer leaves first
     const spread = n > 1 ? 0.3 / (n - 1) : 0;
     this.slots = [];
@@ -1234,16 +1211,16 @@ export class ReleasePack {
   setOpen(t) {
     this.t = t;
     this.carton.setOpen(t);
-    // film boxes: rise straight up out of the carton, then fly to their display spot
+    // film boxes: one by one, straight up out of the carton, over and down onto their spot in the row
     const tmp = new THREE.Vector3();
     for (const s of this.slots) {
       const k = stage(t, s.t0, s.t0 + 0.34);
       s.k = k;
       const e = inOut(k);
       const p0 = s.from;
-      const p1 = tmp.set(p0.x, Math.max(this.liftY + s.dims[1] / 2, s.to.y + 0.6), p0.z);
+      const p1 = tmp.set(p0.x, this.liftY + s.dims[1] / 2, p0.z);
       const p3 = s.to;
-      const p2 = new THREE.Vector3(p3.x, p3.y + 0.4, p3.z + 0.3);
+      const p2 = new THREE.Vector3(p3.x, p3.y + 1.2, p3.z);
       const u = 1 - e;
       s.holder.position.set(0, 0, 0)
         .addScaledVector(p0, u * u * u).addScaledVector(p1, 3 * u * u * e)
@@ -1262,8 +1239,7 @@ export class ReleasePack {
     const b = new THREE.Box3(new THREE.Vector3(-X, 0, -Z), new THREE.Vector3(X, top + 2 * T + Z * 0.9, Z));
     for (const s of this.slots) {
       const [w, h, d] = s.dims;
-      const r = new THREE.Vector3(w / 2, h / 2, d / 2).length();
-      b.expandByPoint(s.to.clone().addScalar(r * 0.55)).expandByPoint(s.to.clone().addScalar(-r * 0.55));
+      b.expandByPoint(s.to.clone().add(new THREE.Vector3(w / 2, h / 2, d / 2))).expandByPoint(s.to.clone().sub(new THREE.Vector3(w / 2, h / 2, d / 2)));
     }
     flaps.expandByScalar(margin * 0.5);
     const lerp = (a, c, k) => {

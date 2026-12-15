@@ -2,12 +2,12 @@
 // (sealed, not released yet) or on the ground beside it (released). Everything is physically somewhere; the
 // page (drops.js) only moves the camera and brings items forward.
 import * as THREE from 'three';
-import { Carton, ReleasePack, lotCode } from './release.js';
+import { Carton, ReleasePack, SKIN_NAMES, lotCode } from './release.js';
 import { closedDims } from '../viewer.js';
 
 const SEALED = { W: 2.9, D: 2.4, Hin: 2.0 }; // inner size of a sealed pack (contents unknown)
 const FLOOR = 0.07;    // carton board thickness: packs stand on the shipper's floor
-const SLOT_GAP = 0.22; // between packs in the shipper
+const SLOT_GAP = 0.04; // play between packs in the shipper (a few mm)
 const LANE_GAP = 5;    // between week groups along the timeline
 const FAR_RES = 0.45;  // texture resolution of cartons seen from a distance
 const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -88,7 +88,7 @@ class PackItem {
     const t = dayTitle(this.day.date);
     if (this.sealed) return `${t} · sealed`;
     const named = this.release.title && !/^Release \d{4}-\d{2}-\d{2}$/.test(this.release.title) ? ` · ${this.release.title}` : '';
-    return `${t}${named} · ${this.day.skin} pack`;
+    return `${t}${named} · ${SKIN_NAMES[this.day.skin] ?? this.day.skin} pack`;
   }
 
   // local bounds in the week group (at rest or wherever it currently is)
@@ -105,18 +105,23 @@ class WeekGroup {
     this.root = new THREE.Group();
     this.root.userData.nav = this;
     this.packs = week.days.map((day, i) => new PackItem(this, i, day, boxById, aniso));
-    // slots sized for the biggest pack of the week
-    const sx = Math.max(...this.packs.map((p) => 2 * p.half.x));
-    const sy = Math.max(...this.packs.map((p) => p.half.y));
-    const sz = Math.max(...this.packs.map((p) => 2 * p.half.z));
+    // packs stand snugly in the shipper: shelf rows (date order), the row width chosen for the smallest footprint
     const n = this.packs.length;
-    const cols = n <= 4 ? n : Math.ceil(n / 2);
-    const rows = Math.ceil(n / cols);
-    const W = cols * sx + (cols + 1) * SLOT_GAP;
-    const D = rows * sz + (rows + 1) * SLOT_GAP;
+    const fx = (p) => 2 * p.half.x, fz = (p) => 2 * p.half.z;
+    let best = null;
+    for (let cols = 1; cols <= n; cols++) {
+      const rows = [];
+      for (let i = 0; i < n; i += cols) rows.push(this.packs.slice(i, i + cols));
+      const W = Math.max(...rows.map((r) => r.reduce((s, p) => s + fx(p) + SLOT_GAP, -SLOT_GAP)));
+      const D = rows.reduce((s, r) => s + Math.max(...r.map(fz)) + SLOT_GAP, -SLOT_GAP);
+      const cost = W * D * (1 + 0.3 * Math.max(0, W / D - 2.2, D / W - 1.2));
+      if (!best || cost < best.cost) best = { cost, rows, W, D };
+    }
+    const W = best.W + 2 * SLOT_GAP, D = best.D + 2 * SLOT_GAP;
+    const sy = Math.max(...this.packs.map((p) => p.half.y));
     const out = week.days.filter((d) => d.release).length;
     this.shipper = new Carton({
-      W, D, Hin: sy + 0.15, skin: week.shipper, seed: `shipper-${week.id}`, aniso, res: 0.6, fragile: false,
+      W, D, Hin: sy + 0.04, skin: week.shipper, seed: `shipper-${week.id}`, aniso, res: 0.6, fragile: false,
       label: {
         seed: `shipper-${week.id}`, kicker: 'MASTER SHIPPER', date: weekRange(week).toUpperCase(), title: week.id,
         line: `SHIPMENT ${n} PACKS`, right: ['HANDLE WITH CARE', 'THIS SIDE UP'], code: `FPA ${week.id}`, big: String(n),
@@ -125,26 +130,35 @@ class WeekGroup {
     });
     this.shipper.root.userData.nav = this;
     this.root.add(this.shipper.root);
-    // the shipper has been opened once anything was unloaded; its flaps rest closed (tape slit) until inspected
+    // the shipper has been opened once anything was released; its flaps rest closed (tape slit) until inspected
     this.opened = out > 0;
     this.setLid(0);
-    const { X, Z } = this.shipper.size;
-    const gc = Math.ceil(n / 2);
-    this.packs.forEach((p, i) => {
-      const col = i % cols, row = Math.floor(i / cols);
-      p.slot = new THREE.Vector3(-W / 2 + SLOT_GAP + sx / 2 + col * (sx + SLOT_GAP), FLOOR, -D / 2 + SLOT_GAP + sz / 2 + row * (sz + SLOT_GAP));
-      const gcol = i % gc, grow = Math.floor(i / gc);
-      p.ground = new THREE.Vector3(X + 1.3 + sx / 2 + gcol * (sx + 1.0), 0, -Z + sz / 2 + grow * (sz + 1.3));
-      // released packs have been unloaded onto the ground; sealed ones wait in the shipper
-      p.rest = p.sealed ? p.slot : p.ground;
-      p.from = p.rest; // where the current bring-forward starts (the slot when replaying the unload)
-      p.root.position.copy(p.rest);
+    const { Z } = this.shipper.size;
+    let z = -D / 2 + SLOT_GAP;
+    for (const r of best.rows) {
+      const rd = Math.max(...r.map(fz));
+      let x = -W / 2 + SLOT_GAP;
+      for (const p of r) {
+        p.slot = new THREE.Vector3(x + fx(p) / 2, FLOOR, z + rd / 2);
+        x += fx(p) + SLOT_GAP;
+      }
+      z += rd + SLOT_GAP;
+    }
+    // taken out: a row on the ground in front of the shipper, date order
+    const rowDepth = Math.max(...this.packs.map(fz));
+    const rowW = this.packs.reduce((s, p) => s + fx(p) + 0.7, -0.7);
+    let x = -rowW / 2;
+    for (const p of this.packs) {
+      p.row = new THREE.Vector3(x + fx(p) / 2, 0, Z + 1.4 + rowDepth / 2);
+      x += fx(p) + 0.7;
+      p.root.position.copy(p.slot);
       this.root.add(p.root);
-    });
-    // where an inspected pack is brought: in front of the shipper, on the ground
-    this.stagePos = new THREE.Vector3(0, 0, Z + 4.5 + sz);
-    this.width = 2 * X + 1.3 + gc * (sx + 1.0);
-    this.left = -X;
+    }
+    // where an inspected pack is brought: further forward, centred
+    this.stagePos = new THREE.Vector3(0, 0, Z + 1.4 + rowDepth + 3 + rowDepth / 2);
+    const { X } = this.shipper.size;
+    this.width = Math.max(2 * X, rowW);
+    this.left = -this.width / 2;
     this.depth = { back: -Z, front: Z };
   }
 

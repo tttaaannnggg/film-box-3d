@@ -8,7 +8,7 @@ import { makeSchedule } from './schedule.js';
 import { World } from './world.js';
 
 const params = new URLSearchParams(location.search);
-const PACK_SECONDS = 3.8;  // bring a pack forward (0..0.3) + open it (0.3..1)
+const PACK_SECONDS = 3.2;  // bring a pack forward (0..0.15) + open it (0.15..1)
 const FOLD_SECONDS = 4.5;
 const smooth = (t) => t * t * (3 - 2 * t);
 const stageT = (t, a, b) => clamp01((t - a) / (b - a));
@@ -37,10 +37,11 @@ class Tween {
     this.start = 0;
     this.dur = 0;
   }
-  set(to, dur, immediate = false) {
+  // delay (ms): the value holds until then (staggered unpacking)
+  set(to, dur, immediate = false, delay = 0) {
     this.from = this.value;
     this.to = to;
-    this.start = performance.now();
+    this.start = performance.now() + (immediate ? 0 : delay);
     this.dur = immediate ? 0 : dur;
     if (immediate) this.value = to;
   }
@@ -52,8 +53,11 @@ class Tween {
   }
 }
 for (const g of weeks) {
-  g.tw = new Tween();
-  for (const p of g.packs) p.tw = new Tween();
+  g.tw = new Tween(); // shipper lid
+  for (const p of g.packs) {
+    p.out = new Tween(); // 0: in its slot in the shipper, 1: taken out, in the row in front of it
+    p.tw = new Tween();  // 0: in the row, 0..0.15: brought forward, 0.15..1: opened (contents taken out)
+  }
 }
 
 // ---------- state ----------
@@ -129,7 +133,7 @@ function parseUrl() {
 
 // ---------- applying a state ----------
 function packTarget(p) {
-  return p.sealed ? 0.3 : 1;
+  return p.sealed ? 0.15 : 1;
 }
 
 async function loadPackModels(p) {
@@ -153,6 +157,7 @@ async function loadPackModels(p) {
 function sharpen(p) {
   if (p.sharp) return;
   p.sharp = true;
+  p.placedKey = null;
   const old = p.obj;
   const fresh = p.make(1);
   fresh.root.position.copy(old.root.position);
@@ -181,17 +186,24 @@ function apply(s, { push = false, immediate = false } = {}) {
   Object.assign(st, { depth: s.depth, w: s.w, p: s.p, b: s.b });
   scrub = null;
   free = false;
-  for (const [i, g] of weeks.entries()) g.tw.set(st.depth >= 1 && i === st.w ? 1 : 0, 800, immediate);
-  for (const g of weeks) {
+  // media frames (`t`): one value scrubs the daily unload: lid (0-0.1), the pack out (0.06-0.28), bring forward + open
+  const t = s.t ?? null;
+  for (const [wi, g] of weeks.entries()) {
+    const open = st.depth >= 1 && wi === st.w;
+    const n = g.packs.length;
+    if (t !== null && open) g.tw.set(stageT(t, 0, 0.1), 0, true);
+    else g.tw.set(open ? 1 : 0, 450, immediate, open ? 0 : n * 80 + 450); // closes after the packs are back in
     for (const p of g.packs) {
       const on = st.depth >= 2 && p === pack();
-      const to = on ? (s.t ?? packTarget(p)) : 0;
-      // replaying the daily unload (deep link / media frames): the pack starts in the shipper; it goes back to its rest
-      if (on && s.replay) p.from = p.slot;
-      else if (!on && p.tw.value >= 0.3) p.from = p.rest;
-      if (p.tw.to === to && !immediate) continue;
+      // inspecting the shipper takes all its packs out one by one; replaying a day's unload only takes that one
+      const outTo = open ? (s.replay && !on ? p.out.to : 1) : 0;
+      if (t !== null && on) p.out.set(stageT(t, 0.06, 0.28), 0, true);
+      else if (p.out.to !== outTo || immediate) p.out.set(outTo, 550, immediate, outTo ? 300 + p.i * 110 : (n - 1 - p.i) * 80);
+      const to = on ? (t !== null ? stageT(t, 0.28, 1) : packTarget(p)) : 0;
+      if (p.tw.to === to && !immediate && t === null) continue;
       const dist = Math.abs(to - p.tw.value);
-      p.tw.set(to, (on ? PACK_SECONDS : PACK_SECONDS * 0.35) * 1000 * dist, immediate || (on && s.t !== null));
+      const outLeft = p.out.to === 1 ? Math.max(0, p.out.start + p.out.dur - performance.now()) : 0;
+      p.tw.set(to, (on ? PACK_SECONDS : PACK_SECONDS * 0.35) * 1000 * dist, immediate || (on && t !== null), on ? outLeft + 100 : 0);
     }
   }
   const p = st.depth >= 2 ? pack() : null;
@@ -392,19 +404,21 @@ function pickRow() {
 const tmpV = new THREE.Vector3();
 function placePack(p) {
   const s = p.tw.value;
-  const k = smooth(stageT(s, 0, 0.3));
+  const o = p.out.value;
+  const k = smooth(stageT(s, 0, 0.15));
   const g = p.group;
-  const from = p.from;
-  const to = g.stagePos;
-  const peak = (from === p.slot ? g.shipper.size.H + p.half.y * 0.4 : 0.8) + 0.4;
-  // arc: up out of the shipper (or off the ground), over, down in front
-  const x = from.x + (to.x - from.x) * k;
-  const z = from.z + (to.z - from.z) * k;
-  const y = from.y + (to.y - from.y) * k + Math.sin(Math.PI * Math.min(1, k * 1.15)) * peak;
-  p.root.position.set(x, Math.max(0, y), z);
-  p.root.rotation.set(0, Math.sin(Math.PI * k) * 0.25, Math.sin(Math.PI * k) * -0.16);
+  // out of the shipper: straight up over the walls, across, down onto its spot in the row
+  const peak = g.shipper.size.H + 0.15;
+  const pos = p.slot.clone().lerp(p.row, smooth(stageT(o, 0.3, 0.85)));
+  pos.y = p.slot.y + peak * smooth(stageT(o, 0, 0.4)) - (p.slot.y + peak - p.row.y) * smooth(stageT(o, 0.7, 1));
+  // inspected: a hop forward to the front
+  pos.lerp(g.stagePos, k);
+  pos.y += Math.sin(Math.PI * k) * 0.8;
+  p.root.position.copy(pos);
+  p.root.rotation.set(0, Math.sin(Math.PI * k) * 0.2, Math.sin(Math.PI * o) * -0.12);
   if (p.obj.setOpen) {
-    p.obj.setOpen(p.sealed ? 0 : stageT(s, 0.3, 1));
+    // released packs show their slit tape; sealed ones stay taped
+    p.obj.setOpen(p.sealed ? 0 : 0.09 + 0.91 * stageT(s, 0.15, 1));
     // the inspected film box comes forward out of the display, straight on
     for (const h of held) {
       if (h.pack !== p) continue;
@@ -423,8 +437,9 @@ function worldBox(o, local) {
 }
 function focusBox(i = null) {
   if (st.depth === 0) {
+    // closed shipper, contents hidden
     const g = weeks[i ?? st.w];
-    return worldBox(g.root, g.box()).expandByScalar(1.2);
+    return worldBox(g.root, g.shipper.box(false)).expandByScalar(1.4);
   }
   if (st.depth === 1) {
     // the whole shipment stays in view; the box shrinks towards the focused pack
@@ -438,12 +453,12 @@ function focusBox(i = null) {
   const p = pack();
   const s = p.tw.value;
   if (st.depth === 2 && (i ?? st.b) < 0) {
-    // the way out of the shipper (or off the ground) to the front, widening to the opened display
+    // the pack where it is now (slot, row, on its way forward), widening to its contents spaced out in front
     const g = p.group;
     const at = (pos) => new THREE.Box3().setFromCenterAndSize(pos.clone().setY(pos.y + p.half.y / 2), p.half.clone().multiplyScalar(2));
-    const path = at(p.from).union(at(g.stagePos)).expandByScalar(0.8);
-    const open = (p.obj.extent ? p.obj.extent(stageT(s, 0.3, 1)) : p.obj.box(false).expandByScalar(1)).translate(g.stagePos);
-    const k = smooth(stageT(s, 0.3, 0.75));
+    const path = p.box().union(at(g.stagePos)).expandByScalar(0.8);
+    const open = (p.obj.extent ? p.obj.extent(stageT(s, 0.15, 1)) : p.obj.box(false).expandByScalar(1)).translate(g.stagePos);
+    const k = smooth(stageT(s, 0.15, 0.7));
     path.min.lerp(open.min, k);
     path.max.lerp(open.max, k);
     return worldBox(g.root, path);
@@ -453,7 +468,7 @@ function focusBox(i = null) {
   const b = worldBox(slot.holder, new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(w, h, d)));
   return st.depth === 3 ? b.expandByScalar(0.9) : b.expandByScalar(1.1);
 }
-const VIEW = [{ az: 18, el: 20 }, { az: 14, el: 55 }, { az: 22, el: 18 }, { az: 24, el: 14 }];
+const VIEW = [{ az: 18, el: 20 }, { az: 14, el: 50 }, { az: 18, el: 32 }, { az: 24, el: 14 }];
 function desiredPose() {
   const v = { ...VIEW[st.depth] };
   if (snapView) Object.assign(v, snapView);
@@ -484,8 +499,14 @@ function placeAll(now) {
     g.root.position.copy(g.home).add(tmpV.set(0, 0, 3.5 * k));
     g.setLid(k);
     for (const p of g.packs) {
+      busy = p.out.step(now) || busy;
       busy = p.tw.step(now) || busy;
-      if (p.tw.value > 0 || p.root.position.distanceToSquared(p.from) > 1e-8 || p.root.rotation.y !== 0) placePack(p);
+      // only re-place packs whose state changed (a week of packs, each with up to 21 film boxes)
+      const key = `${p.out.value}|${p.tw.value}|${held.some((h) => h.pack === p)}`;
+      if (key !== p.placedKey) {
+        p.placedKey = key;
+        placePack(p);
+      }
     }
   }
   for (const h of held) {
@@ -543,8 +564,11 @@ const shadowAt = { focus: new THREE.Vector3(1e9, 0, 0), r: 0 };
 const initial = parseUrl();
 apply(initial, { immediate: true });
 if (!params.has('t') && initial.depth === 2) {
-  // a deep link to a pack plays its unload / opening
+  // a deep link to a pack plays the daily unload: the shipper opens, the pack comes out, forward, and opens
   const p = pack();
-  p.tw.set(0, 0, true);
-  p.tw.set(packTarget(p), PACK_SECONDS * 1000 * packTarget(p));
+  const g = p.group;
+  for (const tw of [g.tw, p.out, p.tw]) tw.set(0, 0, true);
+  g.tw.set(1, 450);
+  p.out.set(1, 650, false, 350);
+  p.tw.set(packTarget(p), PACK_SECONDS * 1000 * packTarget(p), false, 1050);
 }
