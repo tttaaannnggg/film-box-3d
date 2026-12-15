@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Film box 3D viewer</title>
+  <link rel="icon" href="data:,">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #e8e6e1; font: 14px/1.4 system-ui, sans-serif; color: #222; }
+    canvas { display: block; }
+    #ui { position: absolute; top: 12px; left: 12px; padding: 10px 12px; background: rgba(255,255,255,.82); border-radius: 8px;
+          box-shadow: 0 1px 4px rgba(0,0,0,.12); display: grid; gap: 8px; max-width: 360px; }
+    #ui .row { display: flex; gap: 8px; align-items: center; }
+    #ui input[type=range] { flex: 1; }
+    #label .title { font-weight: 600; font-size: 15px; }
+    #label .meta { color: #555; }
+    #label a { color: #2457a6; }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/" } }
+  </script>
+</head>
+<body>
+  <div id="ui">
+    <div class="row">
+      <select id="box" aria-label="Box"></select>
+      <button id="play" type="button">Play</button>
+    </div>
+    <div class="row">
+      <label for="fold">Fold</label>
+      <input id="fold" type="range" min="0" max="1" step="0.001" value="1">
+    </div>
+    <div id="label"></div>
+  </div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
