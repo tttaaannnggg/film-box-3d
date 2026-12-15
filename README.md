@@ -53,17 +53,18 @@ starts lifted). The scene renders on demand, only when something changes.
 
 `drops/` shows the nightly releases. Every week is a **shipment**: one plain master shipper (brown kraft in
 even weeks counted from the launch week, white in odd weeks) holding a **pack** per day of the week (the launch
-week starts on the launch day). Released days' packs stand unloaded on the ground beside it, closed; days not
-released yet are sealed packs inside it that only show their date. All shipments stand along a timeline lane.
+week starts on the launch day), all packed snugly inside it: released days' packs show slit tape, days not
+released yet are sealed packs that only show their date. All shipments stand closed along a timeline lane.
 Everything is derived from `releases.json` dates and `drops/schedule.json` (launch date, pack-skin rotation,
 shipper colours); `drops/schedule.js` and `tools/release.py` implement the same rules.
 
 Two modes, repeated at every level: **browse** a row (←/→, the ‹ › buttons, scroll, swipe) and **inspect** the
-focused item (click/tap it, Enter): shipments along the timeline → inspecting one brings it forward and opens
-it, its packs are the new row → inspecting a pack lifts it out to the front and opens it (tape, flaps, film boxes
-fan out above it), its film boxes are the row → inspecting a film box brings it out of the display, with a
-fold slider, credit and "open in archive" (`../?box=<id>`). Back (Esc, ↑, browser back) puts the item back where
-it was. You can orbit/zoom at every level, also from underneath. Sealed packs can be inspected but don't open.
+focused item (click/tap it, Enter). Inspecting a container comes forward and opens it, and its contents come
+out one by one and settle spaced out in a row in front of it — the row you browse next: shipments along the
+timeline → a shipment's packs → a pack's film boxes → a film box (brought out of its row, with a fold slider,
+credit and "open in archive" `../?box=<id>`). Back (Esc, ↑, browser back) reverses it exactly: contents go back
+into their slots, flaps close. You can orbit/zoom at every level, also from underneath. Sealed packs can be
+inspected but don't open.
 Only the open pack's film-box textures are loaded (1024 px; full size for an inspected box).
 
 URLs: `drops/` (timeline; `?at=<week>`), `drops/?week=2026-W51[&day=<date>]` (shipment, focused pack),
