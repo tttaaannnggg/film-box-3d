@@ -3,7 +3,11 @@
 of it and opens (tape, flaps, film boxes fan out). Writes shots/release_<id>.gif (looping, ~640 px wide,
 <= 8 MB), a still shots/release_<id>.png (final state) and, when ffmpeg is on PATH, shots/release_<id>.mp4.
 
-Usage: tools/release_media.py <release id> [--frames 30] [--az DEG] [--el DEG] [--width 640] [--base URL]
+Usage: tools/release_media.py <release id> [--frames 30] [--az DEG] [--el DEG] [--width 640] [--base URL] [--now ISO]
+
+The page is rendered as at --now (default: one minute after the release drops, 00:01 Los Angeles on its date),
+via the drops page's ?now= fake clock, so a scheduled release can be rendered the night before; the fake clock
+only works on the preview hosts in drop-clock.js (the default local server is 127.0.0.1).
 
 Frames are headless Chrome screenshots (SwiftShader, via tools/headless.py: one Chrome at a time) of
 drops/?release=<id>&t=<0..1>&ui=0 (t scrubs the unload + opening deterministically), rendered at 2x and
@@ -11,6 +15,8 @@ downscaled. Also writes shots/release_<id>_frames.jpg, a contact sheet of every 
 Without --base the repo is served on a free local port for the duration of the run. Pillow only.
 """
 import argparse
+import datetime
+import urllib.parse
 import functools
 import http.server
 import json
@@ -26,6 +32,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from headless import screenshot  # noqa: E402
+from release import drop_time  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOTS = os.path.join(ROOT, "shots")
@@ -95,20 +102,23 @@ def main():
     ap.add_argument("--el", type=float, help="camera elevation (default: the drops page's)")
     ap.add_argument("--width", type=int, default=640)
     ap.add_argument("--base", help="viewer URL (default: serve the repo on a free local port)")
+    ap.add_argument("--now", help="render the site as at this time (ISO 8601; default: 1 minute after the drop)")
     a = ap.parse_args()
     # a SIGTERM (e.g. from `timeout`) unwinds through headless.screenshot()'s cleanup, which kills Chrome
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     if not shutil.which("google-chrome-stable") and not shutil.which("chromium"):
         sys.exit("google-chrome-stable / chromium not found")
     with open(os.path.join(ROOT, "releases.json")) as f:
-        if a.id not in {r["id"] for r in json.load(f)["releases"]}:
-            sys.exit(f"no release {a.id!r} in releases.json")
+        rel = next((r for r in json.load(f)["releases"] if r["id"] == a.id), None)
+    if not rel:
+        sys.exit(f"no release {a.id!r} in releases.json")
+    now = a.now or (drop_time(rel["date"]) + datetime.timedelta(minutes=1)).isoformat()
 
     httpd, base = (None, a.base) if a.base else serve()
     os.makedirs(SHOTS, exist_ok=True)
     size = (a.width * 2, round(a.width * 2 * 10 / 16))
     view = (f"&az={a.az:g}" if a.az is not None else "") + (f"&el={a.el:g}" if a.el is not None else "")
-    url = lambda t: f"{base}drops/?release={a.id}&t={t:.4f}{view}&ui=0"  # noqa: E731
+    url = lambda t: f"{base}drops/?release={a.id}&t={t:.4f}{view}&ui=0&now={urllib.parse.quote(now)}"  # noqa: E731
     ts = [i / (a.frames - 1) for i in range(a.frames)]
     with tempfile.TemporaryDirectory() as tmp:
         paths = [os.path.join(tmp, f"f{i:03d}.png") for i in range(a.frames)]

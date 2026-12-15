@@ -77,7 +77,7 @@ class PackItem {
     return new Carton({
       ...SEALED, skin: day.skin, seed: `sealed-${day.date}`, aniso: this.aniso, res,
       label: {
-        seed: `sealed-${day.date}`, kicker: 'SEALED PACK', date: day.date, title: `${p.wd} ${p.day} ${p.mon}`, line: 'SEALED',
+        seed: `sealed-${day.date}`, kicker: 'SEALED PACK', date: day.date, title: `${p.wd} ${p.day} ${p.mon}`, line: 'CONTENTS SEALED',
         right: ['DO NOT OPEN', `BEFORE ${day.date}`], code: `FPA ${day.date}`, big: String(p.day),
       },
       lot: lotCode(day.date), lotLine: `OPENS ${day.date}`, band: `SEALED · DO NOT OPEN BEFORE ${day.date}  ·  `,

@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { BoxModel, clamp01, createStage, loadBoxTextures } from '../viewer.js';
 import { makeSchedule } from './schedule.js';
+import { dropped, isFake, now } from '../drop-clock.js';
 import { World } from './world.js';
 
 const params = new URLSearchParams(location.search);
@@ -28,7 +29,21 @@ camera.updateProjectionMatrix();
 const [{ boxes }, { releases }, cfg] = await Promise.all(['../boxes.json', '../releases.json', 'schedule.json']
   .map((u) => fetch(u).then((r) => r.json())));
 const boxById = new Map(boxes.map((b) => [b.id, b]));
-const schedule = makeSchedule(cfg, releases);
+// releases that haven't dropped yet (00:00 Los Angeles on their date) are sealed packs: date and skin only
+const schedule = makeSchedule(cfg, releases, (date) => dropped(date));
+const droppedKey = (t) => releases.filter((r) => dropped(r.date, t)).map((r) => r.id).join();
+const droppedNow = droppedKey(now());
+// a pack unseals by itself at its drop: re-check every minute and reload into the same place (the URL is the state)
+setInterval(() => {
+  const t = now();
+  if (droppedKey(t) === droppedNow) return;
+  if (isFake) { // keep the fake clock running across the reload
+    const q = new URLSearchParams(location.search);
+    q.set('now', new Date(t).toISOString());
+    history.replaceState(history.state, '', `?${q}`);
+  }
+  location.reload();
+}, 60e3);
 const world = new World(schedule, boxById, { aniso: stage.aniso });
 lifted.add(world.root);
 const weeks = world.weeks;
@@ -70,7 +85,9 @@ for (const g of weeks) {
 // ---------- state ----------
 // depth 0: browse weeks (focus w) · 1: week w inspected, browse its packs (focus p) · 2: pack p inspected,
 // browse its film boxes (focus b, -1 = the whole display) · 3: film box b inspected
-const st = { depth: 0, w: weeks.length - 1, p: 0, b: -1 };
+// the timeline opens on the current week (later weeks are already scheduled, all sealed)
+const HOME_W = Math.max(0, weeks.findLastIndex((g) => dropped(g.week.days[0].date)));
+const st = { depth: 0, w: HOME_W, p: 0, b: -1 };
 let scrub = null;      // fractional focus while scrolling a row
 let free = false;      // the user orbited: stop steering the camera until the next move
 let held = [];         // film boxes brought out of a display: { pack, slot, k, tw } (k: out, tw: fold); tween back when put back
@@ -84,7 +101,7 @@ function urlFor() {
   const q = new URLSearchParams();
   const p = pack();
   if (st.depth === 0) {
-    if (st.w !== weeks.length - 1) q.set('at', week().week.id);
+    if (st.w !== HOME_W) q.set('at', week().week.id);
   } else if (st.depth === 1) {
     q.set('week', week().week.id);
     q.set('day', p.day.date);
@@ -97,14 +114,14 @@ function urlFor() {
     if (st.depth === 3 && slot) q.set('box', slot.id);
     else if (slot) q.set('at', slot.id);
   }
-  if (params.get('ui') === '0') q.set('ui', '0');
+  for (const k of ['ui', 'now', 'debug']) if (params.has(k)) q.set(k, params.get(k));
   return `?${q}`;
 }
 
 function parseUrl() {
   const q = new URLSearchParams(location.search);
   const n = (k) => (q.has(k) && Number.isFinite(+q.get(k)) ? +q.get(k) : null);
-  const s = { depth: 0, w: weeks.length - 1, p: 0, b: -1, t: n('t'), fold: n('fold'), az: n('az'), el: n('el') };
+  const s = { depth: 0, w: HOME_W, p: 0, b: -1, t: n('t'), fold: n('fold'), az: n('az'), el: n('el') };
   const findWeek = (id) => weeks.findIndex((g) => g.week.id === id);
   const rel = q.get('release');
   if (rel) {

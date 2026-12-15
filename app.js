@@ -1,6 +1,7 @@
 // Archive viewer: one film box at a time, picker, fold slider, orbit (incl. underneath).
 import * as THREE from 'three';
 import { BoxModel, clamp01, createStage, loadBoxTextures } from './viewer.js';
+import { dropped } from './drop-clock.js';
 
 const params = new URLSearchParams(location.search);
 const num = (k, d) => (params.has(k) && Number.isFinite(+params.get(k)) ? +params.get(k) : d);
@@ -108,7 +109,8 @@ stage.loop((now) => {
 });
 
 // ---------- picker ----------
-const { boxes } = await (await fetch('boxes.json')).json();
+// only boxes whose drop has passed: boxes.json also lists scheduled ones (their thumbs/textures are never requested)
+const boxes = (await (await fetch('boxes.json')).json()).boxes.filter((b) => dropped(b.drop));
 const cards = boxes.map((b) => {
   const btn = el('button', '', '');
   btn.type = 'button';

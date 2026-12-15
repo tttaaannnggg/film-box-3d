@@ -17,6 +17,8 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dieline as dl  # noqa: E402
+import release  # noqa: E402
+from release import apply_drops  # noqa: E402
 
 OUT_LONG = 2560   # output texture longest side
 INSIDE_QUALITY = 80  # webp quality of the inside texture (same size as the outside one)
@@ -195,6 +197,7 @@ def merge_boxes(out_path, entries):
                 boxes = {b["id"]: b for b in json.load(f)["boxes"]}
         boxes.update(entries)
         boxes = {k: v for k, v in boxes.items() if k in set(dl.box_ids())}  # drop deleted annotations
+        apply_drops(boxes.values(), release.load())  # `drop`: the date of the release a box belongs to (viewers filter)
         tmp = out_path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump({"boxes": [boxes[k] for k in sorted(boxes)]}, f, indent=1)

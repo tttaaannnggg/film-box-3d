@@ -18,9 +18,9 @@ function isoWeekId(t) {
 }
 
 // weeks: [{ n, id, shipper, skin, days: [{ date, release | null, skin }] }] from the launch week up to the newest
-// release's week. Week n runs Monday..Sunday; the launch week starts on the launch day. A day without a release
-// is a sealed pack.
-export function makeSchedule(cfg, releases) {
+// scheduled release's week. Week n runs Monday..Sunday; the launch week starts on the launch day. A day whose
+// release hasn't dropped (isDropped(date) false) is a sealed pack: release null, only its date and skin known.
+export function makeSchedule(cfg, releases, isDropped) {
   const launch = utc(cfg.launch);
   const m0 = monday(launch);
   const mod = (n, k) => ((n % k) + k) % k;
@@ -35,8 +35,9 @@ export function makeSchedule(cfg, releases) {
     const start = m0 + 7 * n * DAY;
     const days = [];
     for (let t = Math.max(start, launch); t < start + 7 * DAY; t += DAY) {
-      const release = byDate.get(isoDate(t)) ?? null;
-      days.push({ date: isoDate(t), release, skin: release?.skin ?? packSkin(n) });
+      const date = isoDate(t);
+      const r = byDate.get(date);
+      days.push({ date, release: r && isDropped(date) ? r : null, skin: r?.skin ?? packSkin(n) });
     }
     weeks.push({ n, id: isoWeekId(start), shipper: shipperSkin(n), skin: packSkin(n), days });
   }
