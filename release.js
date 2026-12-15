@@ -54,6 +54,206 @@ export const SKINS = {
     tape: { fill: 'rgba(176,179,184,0.92)', light: '245,245,250', dark: '90,92,96', edge: 'rgba(90,90,95,0.4)', roughness: 0.25 },
     edge: { cavity: '#17120d', medium: '#5a4a3a', liner: '#1e1e1e' },
   },
+  // fictional-world looks (style only: no real marks or names). Optional fields: marks (MARKS painters, drawn
+  // under the prints), hazard [stripe, gap], acid/accent2 block colours, label 'tag', tape.text, roughness.
+  marathon: {
+    board: '#e8e5db', grain: 5, fibreDark: '120,118,110', fibreLight: '255,255,250', fibre: 0.25, speck: '90,90,85', flute: 'rgba(60,60,55,0.03)',
+    ink: 'rgba(12,12,12,0.95)', accent: 'rgba(255,45,138,0.95)', arrows: 'rgba(12,12,12,0.95)', micro: 'rgba(12,12,12,0.95)',
+    acid: '#d4ff00', accent2: '#ff2d8a', hazard: ['#111111', '#d4ff00'], label: 'tag', roughness: 0.97,
+    marks: ['blocks', 'reg', 'stripes', 'route', 'tech', 'hazard'],
+    tape: { fill: 'rgba(212,255,0,0.78)', light: '255,255,220', dark: '120,150,0', edge: 'rgba(90,110,0,0.4)', roughness: 0.3, text: 'rgba(0,0,0,0.8)' },
+    edge: { ...KRAFT_EDGE, liner: '#e8e5db' },
+  },
+  nostromo: {
+    board: '#c9c6ad', grain: 16, fibreDark: '80,76,55', fibreLight: '235,232,210', fibre: 0.8, speck: '60,58,40', flute: 'rgba(60,58,40,0.06)',
+    ink: 'rgba(32,30,24,0.88)', accent: 'rgba(32,30,24,0.88)', arrows: 'rgba(32,30,24,0.88)', micro: 'rgba(20,120,50,0.95)',
+    hazard: ['#f0c400', '#161616'], marks: ['stencil', 'hazard', 'worn', 'tech'],
+    tape: { fill: 'rgba(122,120,96,0.88)', light: '220,218,190', dark: '60,58,40', edge: 'rgba(50,48,35,0.4)', roughness: 0.6, text: 'rgba(20,20,15,0.7)' },
+    edge: { ...KRAFT_EDGE, liner: '#c4c1a8' },
+  },
+  aperture: {
+    board: '#f5f6f7', grain: 3, fibreDark: '150,155,160', fibreLight: '255,255,255', fibre: 0.12, speck: '150,150,155', flute: 'rgba(80,90,100,0.025)',
+    ink: 'rgba(15,15,15,0.95)', accent: 'rgba(255,154,0,0.98)', arrows: 'rgba(0,150,255,0.98)', micro: 'rgba(15,15,15,0.95)',
+    acid: '#ff9a00', accent2: '#0096ff', roughness: 0.35, marks: ['lines', 'picto'],
+    tape: CLEAR_TAPE, edge: { ...KRAFT_EDGE, liner: '#f2f3f4' },
+  },
+};
+
+// extra graphic marks for skins that want more than colour; (ctx, w, h, ppu, r, face: front|back|side|lid)
+const MARKS = {
+  // registration crosses in the corners
+  reg(ctx, w, h, ppu) {
+    const u = 0.09 * ppu;
+    ctx.strokeStyle = skin.ink;
+    ctx.lineWidth = Math.max(1, u * 0.08);
+    for (const [x, y] of [[0.05, 0.06], [0.95, 0.06], [0.05, 0.94], [0.95, 0.94]]) {
+      ctx.beginPath();
+      ctx.arc(w * x, h * y, u * 0.45, 0, Math.PI * 2);
+      ctx.moveTo(w * x - u, h * y);
+      ctx.lineTo(w * x + u, h * y);
+      ctx.moveTo(w * x, h * y - u);
+      ctx.lineTo(w * x, h * y + u);
+      ctx.stroke();
+    }
+  },
+  // flat colour blocks: a band down the front's left edge, one across the side's foot, a corner slab on the lid
+  blocks(ctx, w, h, ppu, r, face) {
+    ctx.fillStyle = skin.acid;
+    if (face === 'front') ctx.fillRect(w * 0.015, 0, w * 0.035, h);
+    if (face === 'side' || face === 'back') ctx.fillRect(0, h * 0.9, w, h * 0.05);
+    if (face === 'lid') {
+      ctx.fillRect(w * 0.62, h * 0.12, w * 0.3, h * 0.5);
+      ctx.fillStyle = skin.ink;
+      ctx.font = `bold ${0.14 * ppu}px ${MONO}`;
+      ctx.fillText('07-A', w * 0.64, h * 0.12 + 0.2 * ppu);
+      ctx.font = `${0.06 * ppu}px ${MONO}`;
+      ['MASS 0.48 KG', 'VOL 0.031 M3', 'ROUTE 0x3F.11', 'TEMP < 25 C'].forEach((t, i) => ctx.fillText(t, w * 0.64, h * 0.12 + (0.32 + i * 0.08) * ppu));
+    }
+    if (face === 'front') {
+      ctx.fillStyle = skin.accent2;
+      ctx.fillRect(w * 0.06, h * 0.06, 0.12 * ppu, 0.12 * ppu);
+    }
+  },
+  // barcode-like stripe blocks
+  stripes(ctx, w, h, ppu, r, face) {
+    if (face === 'lid') return;
+    ctx.fillStyle = skin.ink;
+    const x0 = face === 'side' ? w * 0.55 : w * 0.08, y0 = h * 0.08;
+    let x = x0;
+    while (x < x0 + 0.9 * ppu) {
+      const bw = (0.006 + r() * 0.03) * ppu;
+      ctx.fillRect(x, y0, bw, 0.22 * ppu);
+      x += bw + (0.006 + r() * 0.02) * ppu;
+    }
+  },
+  // route markers: arrows with stop numbers
+  route(ctx, w, h, ppu, r, face) {
+    if (face !== 'front' && face !== 'back') return;
+    ctx.fillStyle = skin.ink;
+    ctx.font = `bold ${0.07 * ppu}px ${MONO}`;
+    const y = h * 0.08 + 0.36 * ppu;
+    for (let k = 0; k < 4; k++) {
+      const x = w * 0.08 + k * 0.32 * ppu;
+      ctx.beginPath();
+      ctx.moveTo(x, y - 0.035 * ppu);
+      ctx.lineTo(x + 0.08 * ppu, y);
+      ctx.lineTo(x, y + 0.035 * ppu);
+      ctx.fill();
+      ctx.fillText(String(k + 1).padStart(2, '0'), x + 0.11 * ppu, y + 0.025 * ppu);
+    }
+  },
+  // dense technical captions
+  tech(ctx, w, h, ppu, r, face) {
+    ctx.fillStyle = skin.micro;
+    ctx.font = `${0.045 * ppu}px ${MONO}`;
+    const hex = () => Math.floor(r() * 65536).toString(16).toUpperCase().padStart(4, '0');
+    const x = face === 'side' ? w * 0.62 : w * 0.08;
+    for (let i = 0; i < 5; i++) ctx.fillText(`${hex()}.${hex()}  SEC ${String(i + 1).padStart(2, '0')}  ${(r() * 99).toFixed(2)} / ${face.toUpperCase()}`, x, h * 0.86 - i * 0.06 * ppu);
+  },
+  // diagonal hazard band along the foot
+  hazard(ctx, w, h, ppu, r, face) {
+    if (face === 'lid') return;
+    const [a, b] = skin.hazard;
+    const bh = 0.16 * ppu, y = h - bh - 0.04 * ppu;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, y, w, bh);
+    ctx.clip();
+    ctx.fillStyle = b;
+    ctx.fillRect(0, y, w, bh);
+    ctx.fillStyle = a;
+    for (let x = -bh; x < w + bh; x += bh * 1.2) {
+      ctx.beginPath();
+      ctx.moveTo(x, y + bh);
+      ctx.lineTo(x + bh * 0.6, y + bh);
+      ctx.lineTo(x + bh * 1.2, y);
+      ctx.lineTo(x + bh * 0.6, y);
+      ctx.fill();
+    }
+    ctx.restore();
+  },
+  // big stencil cargo lettering (letters split by stencil bridges)
+  stencil(ctx, w, h, ppu, r, face) {
+    if (face !== 'back' && face !== 'front' && face !== 'lid') return;
+    const text = face === 'lid' ? 'THIS SIDE UP' : 'CARGO';
+    const px = face === 'front' ? Math.min(0.42 * ppu, h * 0.16) : Math.min(0.6 * ppu, h * 0.22);
+    const c = canvas(w, h);
+    const s = c.getContext('2d');
+    s.fillStyle = skin.ink;
+    s.font = `900 ${px}px Impact, "DejaVu Sans", sans-serif`;
+    s.textBaseline = 'top';
+    const x = face === 'front' ? w * 0.06 : w * 0.08, y = face === 'front' ? h * 0.1 : h * 0.12;
+    s.fillText(text, x, y);
+    s.globalCompositeOperation = 'destination-out';
+    const tw = s.measureText(text).width;
+    for (let k = 1; k < text.length * 2; k++) s.fillRect(x + (tw * k) / (text.length * 2) + px * 0.05, y, px * 0.05, px * 1.1);
+    s.fillRect(x, y + px * 0.45, tw, px * 0.05);
+    ctx.globalAlpha = 0.85;
+    ctx.drawImage(c, 0, 0);
+    ctx.globalAlpha = 1;
+  },
+  // grime, scuffs and scratches
+  worn(ctx, w, h, ppu, r) {
+    for (let i = 0; i < 14; i++) {
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, (0.1 + r() * 0.4) * ppu);
+      g.addColorStop(0, `rgba(60,55,35,${0.1 + r() * 0.12})`);
+      g.addColorStop(1, 'rgba(60,55,35,0)');
+      ctx.save();
+      ctx.translate(r() * w, r() * h);
+      ctx.fillStyle = g;
+      ctx.fillRect(-ppu, -ppu, 2 * ppu, 2 * ppu);
+      ctx.restore();
+    }
+    ctx.strokeStyle = 'rgba(245,243,225,0.35)';
+    for (let i = 0; i < 40; i++) {
+      const x = r() * w, y = r() * h, a = r() * Math.PI, l = (0.05 + r() * 0.3) * ppu;
+      ctx.lineWidth = 0.5 + r();
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
+      ctx.stroke();
+    }
+  },
+  // clinical thin frame with corner ticks and accent bars
+  lines(ctx, w, h, ppu, r, face) {
+    const m = 0.08 * ppu;
+    ctx.strokeStyle = skin.ink;
+    ctx.lineWidth = Math.max(1, 0.006 * ppu);
+    ctx.strokeRect(m, m, w - 2 * m, h - 2 * m);
+    ctx.fillStyle = skin.acid;
+    ctx.fillRect(m, h - m - 0.12 * ppu, w * 0.3, 0.12 * ppu);
+    ctx.fillStyle = skin.accent2;
+    ctx.fillRect(w - m - w * 0.12, h - m - 0.12 * ppu, w * 0.12, 0.12 * ppu);
+    ctx.fillStyle = skin.ink;
+    ctx.font = `${0.05 * ppu}px ${COND}`;
+    ctx.fillText(`TEST ITEM · ${face.toUpperCase()} PANEL · HANDLE PER PROTOCOL`, m + 0.03 * ppu, m + 0.08 * ppu);
+  },
+  // made-up test-chamber pictograms in a row of rounded squares
+  picto(ctx, w, h, ppu, r, face) {
+    if (face === 'lid') return;
+    const u = Math.min(0.5 * ppu, h * 0.14);
+    const x0 = face === 'side' ? w * 0.4 : w * 0.07, y0 = face === 'side' ? h * 0.1 : h * 0.14;
+    const icons = [
+      (s) => { s.fillRect(0.2, 0.55, 0.3, 0.3); s.beginPath(); s.arc(0.7, 0.3, 0.09, 0, 7); s.fill(); s.fillRect(0.64, 0.42, 0.12, 0.42); }, // figure + cube
+      (s) => { s.beginPath(); s.moveTo(0.5, 0.15); s.lineTo(0.75, 0.55); s.lineTo(0.25, 0.55); s.fill(); s.fillRect(0.45, 0.6, 0.1, 0.25); }, // falling
+      (s) => { for (const x of [0.3, 0.5, 0.7]) { s.beginPath(); s.arc(x, 0.6, 0.08, 0, 7); s.moveTo(x, 0.35); s.lineTo(x + 0.08, 0.6); s.lineTo(x - 0.08, 0.6); s.fill(); } }, // drops
+      (s) => { s.lineWidth = 0.08; s.beginPath(); s.ellipse(0.5, 0.5, 0.3, 0.18, 0, 0, 7); s.stroke(); }, // ring
+      (s) => { s.fillRect(0.2, 0.7, 0.6, 0.08); s.beginPath(); s.moveTo(0.3, 0.65); s.lineTo(0.5, 0.25); s.lineTo(0.7, 0.65); s.fill(); }, // launch
+    ];
+    icons.forEach((draw, k) => {
+      ctx.save();
+      ctx.translate(x0 + k * u * 1.15, y0);
+      ctx.scale(u, u);
+      ctx.fillStyle = k % 2 ? skin.accent2 : skin.ink;
+      ctx.strokeStyle = ctx.fillStyle;
+      ctx.lineWidth = 0.05;
+      ctx.beginPath();
+      ctx.roundRect(0.03, 0.03, 0.94, 0.94, 0.12);
+      ctx.stroke();
+      draw(ctx);
+      ctx.restore();
+    });
+  },
 };
 // skin of the carton being built; set by the ReleasePack constructor, which generates all textures synchronously
 let skin = SKINS.kraft;
@@ -123,7 +323,7 @@ function finishTexture(c, aniso) {
 }
 
 // one face of a board panel: the skin's board (inside: plain kraft), faint flute shadows along `flutes` ('x' | 'y')
-function boardTexture(w, h, { inner = false, flutes = 'y', seed = '', print = null, aniso = 1 }) {
+function boardTexture(w, h, { inner = false, flutes = 'y', seed = '', print = null, face = '', aniso = 1 }) {
   const sk = inner ? SKINS.kraft : skin;
   const s = Math.min(1, 1024 / (Math.max(w, h) * PPU));
   const ppu = PPU * s;
@@ -148,6 +348,7 @@ function boardTexture(w, h, { inner = false, flutes = 'y', seed = '', print = nu
     if (flutes === 'y') ctx.fillRect(x, 0, pitch * 0.45, c.height);
     else ctx.fillRect(0, x, c.width, pitch * 0.45);
   }
+  if (!inner && face) for (const m of skin.marks ?? []) MARKS[m](ctx, c.width, c.height, ppu, r, face);
   print?.(ctx, c.width, c.height, ppu, r);
   return finishTexture(c, aniso);
 }
@@ -313,6 +514,40 @@ function fragile(ctx, w, h, ppu, r) {
     s.font = `bold ${u * 0.26}px system-ui, sans-serif`;
     s.fillText('PHOTOGRAPHIC FILM · KEEP COOL', 0, u * 0.42);
   });
+}
+
+// stark black-on-white tag with a big index number (skin label: 'tag')
+function tagLabelTexture(release, count, aniso) {
+  const W = 1200, H = 800;
+  const c = canvas(W, H);
+  const ctx = c.getContext('2d');
+  const r = rng(release.id + 'label');
+  const mono = (px, weight = 'bold') => `${weight} ${px}px "DejaVu Sans Mono", Menlo, Consolas, monospace`;
+  ctx.fillStyle = '#fafafa';
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#0c0c0c';
+  ctx.font = '900 520px "DejaVu Sans", Impact, sans-serif';
+  ctx.fillText(String(Math.floor(r() * 90) + 10), 40, 560);
+  ctx.fillRect(40, 600, W - 80, 10);
+  ctx.font = mono(34);
+  ctx.fillText(release.title.toUpperCase().slice(0, 40), 40, 660);
+  ctx.font = mono(26, 'normal');
+  ctx.fillText(`${release.date} · ${count} UNITS · ${release.id.toUpperCase()}`, 40, 705);
+  ctx.fillText('FILM PACKAGING ARCHIVE / CARGO', 40, 745);
+  // vertical stripe block on the right
+  let x = 760;
+  while (x < W - 50) {
+    const bw = 4 + r() * 26;
+    ctx.fillRect(x, 60, bw, 470);
+    x += bw + 4 + r() * 18;
+  }
+  ctx.font = mono(22, 'normal');
+  ctx.save();
+  ctx.translate(W - 30, 60);
+  ctx.rotate(Math.PI / 2);
+  ctx.fillText(`IDX ${lotCode(release.id)} · REV 1.0`, 0, 0);
+  ctx.restore();
+  return finishTexture(c, aniso);
 }
 
 // thermal shipping label, drawn at 2x for crisp text
@@ -531,6 +766,17 @@ function tapeTexture(zigzag, aniso) {
   ctx.fillStyle = t.edge;
   ctx.fillRect(0, 0, 3, h);
   ctx.fillRect(w - 3, 0, 3, h);
+  if (t.text) {
+    // micro-text printed along the tape
+    ctx.save();
+    ctx.translate(w / 2, 0);
+    ctx.rotate(Math.PI / 2);
+    ctx.fillStyle = t.text;
+    ctx.font = `bold 13px ${MONO}`;
+    ctx.textBaseline = 'middle';
+    for (let x = 0; x < h; x += 150) ctx.fillText('CARGO · 0451 · HANDLE WITH CARE ·', x, 0);
+    ctx.restore();
+  }
   if (zigzag) {
     // dispenser-cut end at v = 0 (canvas bottom)
     ctx.globalCompositeOperation = 'destination-out';
@@ -712,8 +958,8 @@ export class ReleasePack {
     const tex = (w, h, o) => this.keep(boardTexture(w, h, { aniso, ...o }));
     const mat = (o) => this.keep(new THREE.MeshStandardMaterial({ roughness: 0.92, ...o }));
     const edge = mat({ map: this.keep(fluteTexture(aniso)) });
-    const board = (w, h, prints = {}, flutes = 'y') => [
-      mat({ map: tex(w, h, { seed: seed + w + h + 'o', print: prints.outer, flutes }) }),
+    const board = (w, h, prints = {}, flutes = 'y', face = '') => [
+      mat({ map: tex(w, h, { seed: seed + w + h + 'o', print: prints.outer, flutes, face }), roughness: skin.roughness ?? 0.92 }),
       mat({ map: tex(w, h, { seed: seed + w + h + 'i', inner: true, flutes }) }),
     ];
 
@@ -729,10 +975,10 @@ export class ReleasePack {
 
     // walls (front/back one board thicker so the major flaps hinge above the minor ones) and floor
     const fbH = top + T;
-    const [frontO, frontI] = board(2 * X, fbH, { outer: fragile });
+    const [frontO, frontI] = board(2 * X, fbH, { outer: fragile }, 'y', 'front');
     const front = slab([2 * X, fbH, T], 2, 1, frontO, frontI, edge);
     front.position.set(0, fbH / 2, D / 2 + T / 2);
-    const [backO, backI] = board(2 * X, fbH, { outer: certificate });
+    const [backO, backI] = board(2 * X, fbH, { outer: certificate }, 'y', 'back');
     const back = slab([2 * X, fbH, T], 2, -1, backO, backI, edge);
     back.position.set(0, fbH / 2, -D / 2 - T / 2);
     // right side wall: packing list under small "this way up" arrows; left: big arrows, recycle mark, lot code
@@ -754,7 +1000,7 @@ export class ReleasePack {
       },
     };
     const sides = [1, -1].map((s) => {
-      const [o, i] = board(D, top, { outer: sidePrints[s] });
+      const [o, i] = board(D, top, { outer: sidePrints[s] }, 'y', 'side');
       const m = slab([T, top, D], 0, s, o, i, edge);
       m.position.set(s * (W / 2 + T / 2), top / 2, 0);
       return m;
@@ -776,7 +1022,7 @@ export class ReleasePack {
     const flap = (pivotPos, size, offset, axis, sign, openDeg, t0) => {
       const pivot = new THREE.Group();
       pivot.position.copy(pivotPos);
-      const [o, i] = board(size[0], size[2], {}, axis === 'x' ? 'x' : 'y');
+      const [o, i] = board(size[0], size[2], {}, axis === 'x' ? 'x' : 'y', 'lid');
       const m = slab(size, 1, 1, o, i, edge);
       m.position.copy(offset);
       pivot.add(m);
@@ -853,7 +1099,7 @@ export class ReleasePack {
     let lw = lh * 1.5;
     if (lw > X * 0.9) (lw = X * 0.9), (lh = lw / 1.5);
     const label = new THREE.Mesh(this.keep(new THREE.PlaneGeometry(lw, lh)),
-      mat({ map: this.keep(labelTexture(release, items.length, aniso)), roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -3 }));
+      mat({ map: this.keep((skin.label === 'tag' ? tagLabelTexture : labelTexture)(release, items.length, aniso)), roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -3 }));
     label.position.set(X - lw / 2 - Math.min(0.35, X * 0.12), fbH * 0.48, Z + 0.003);
     label.rotation.z = deg(rng(seed)() * 3 - 1.5);
     label.receiveShadow = true;

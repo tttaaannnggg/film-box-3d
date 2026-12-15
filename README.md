@@ -58,7 +58,10 @@ link). The picker lists releases above the boxes. Release mode only fetches that
 to 1024 px. `?ui=0` hides the controls (used by `tools/release_media.py`). Carton look: `?skin=<name>` or a
 release's `"skin"` field (`release.py add … --skin NAME`), one of `kraft` (default), `white` (white-lined, black
 print, clear tape), `te` (warm grey, black + signal orange), `kodak` (yellow, red + black), `fuji` (green, white
-print), `ilford` (matte black, white print, silver tape); the shipping label stays white.
+print), `ilford` (matte black, white print, silver tape); fictional-world styles (evoked, no real marks):
+`marathon` (bone white, acid yellow-green blocks, registration crosses, hazard bars, index-number tag label),
+`nostromo` (dirty pale olive, stencil, hazard chevrons, grime, green micro-text), `aperture` (glossy white,
+thin lines, made-up test pictograms, orange + blue). The shipping label stays white.
 
 ```sh
 python3 tools/release.py add 2026-12-16 00002_000 00008_000 00012_000 00018_000 00036_000

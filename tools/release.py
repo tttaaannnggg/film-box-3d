@@ -21,7 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASES = os.path.join(ROOT, "releases.json")
 BOXES = os.path.join(ROOT, "boxes.json")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-SKINS = ("kraft", "white", "te", "kodak", "fuji", "ilford")  # keep in sync with SKINS in release.js
+SKINS = ("kraft", "white", "te", "kodak", "fuji", "ilford", "marathon", "nostromo", "aperture")  # keep in sync with SKINS in release.js
 
 
 def load():
