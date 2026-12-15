@@ -241,8 +241,12 @@ function setLabel(b) {
   link.href = b.source;
   link.target = '_blank';
   link.rel = 'noopener';
-  const credit = el('div', 'meta', `Scan: ${b.contributor}, Film-Packaging archive — `);
-  credit.append(link);
+  const arch = el('a', '', 'Film-Packaging archive');
+  arch.href = 'https://github.com/dekuNukem/Film-Packaging';
+  arch.target = '_blank';
+  arch.rel = 'noopener';
+  const credit = el('div', 'meta', `Scan: ${b.contributor}, `);
+  credit.append(arch, ' — ', link, ' · designs © their makers');
   ui.label.replaceChildren(
     el('div', 'meta', `${b.format} · ISO ${b.iso} · ${b.process} · exp. ${b.expiry}`),
     credit,

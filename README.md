@@ -23,7 +23,7 @@ Infrared 750nm (`00036_000`).
 | `index.html`, `app.js` | viewer; `vendor/` holds three.js r180 + OrbitControls (MIT) |
 | `archive_database.csv` | archive metadata (brand, product, format, ISO, expiry, contributor) |
 
-`assets/` and `shots/` are gitignored: the scans are copyrighted packaging designs, see below.
+`assets/` holds the processed box textures the viewer loads (committed so GitHub Pages can serve them); `shots/` is gitignored. See the disclaimer below.
 
 ## Run
 
@@ -91,5 +91,9 @@ sheet and the box is framed above it.
 
 Scans, metadata and the box designs come from the [Film-Packaging archive](https://github.com/dekuNukem/Film-Packaging)
 by dekuNukem and contributors. The archive's MIT license covers its code only; the packaging artwork belongs to
-the respective manufacturers. This repo therefore ships no scans or derived textures — generate them locally with
-`tools/prep.py`. Each box in the viewer links to its source scan.
+the respective manufacturers and trademark holders. The textures in `assets/` are cut-outs of those public scans,
+provided for reference and educational purposes, the same terms the archive uses. Use at your own risk. Each box in
+the viewer links to its source scan and credits its contributor. Rights holders who want an item removed can open an
+issue.
+
+The MIT license in this repo covers the code only (not the images in `assets/`).
