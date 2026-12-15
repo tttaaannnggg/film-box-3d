@@ -1,6 +1,7 @@
 {
   "id": "00008_000",
   "file": "00008_000.jpg",
+  "inside": {"file": "00008_001.jpg", "mirror": "x", "scale": 1.51365, "angle": 1.537, "offset": [10652.5, 389.0], "iou": 0.859},
   "panels": [
     {"id": "B", "rect": [1055, 1428, 3585, 2345], "role": "wall"},
     {"id": "A", "rect": [172, 1428, 1055, 2345], "role": "wall", "parent": "B", "hinge": "left"},

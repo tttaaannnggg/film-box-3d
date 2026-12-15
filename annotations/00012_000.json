@@ -3,6 +3,7 @@
   "file": "00012_000.jpg",
   "rotate": -0.15,
   "roll": 180,
+  "inside": {"file": "00012_001.jpg", "mirror": "y", "scale": 1.00448, "angle": 0.375, "offset": [117.0, 4408.5], "iou": 0.981},
   "panels": [
     {"id": "A", "rect": [982, 105, 3236, 1035], "role": "wall"},
     {"id": "B", "rect": [982, 1035, 3236, 1985], "role": "wall", "parent": "A", "hinge": "bottom"},

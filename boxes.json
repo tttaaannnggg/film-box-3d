@@ -13,6 +13,7 @@
    "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00000_000.jpg",
    "texture": "assets/00000_000.webp",
    "thumb": "assets/00000_000_thumb.webp",
+   "inside": "assets/00000_000_in.webp",
    "roll": 180,
    "dims": {
     "w0": 0.9435,
@@ -868,6 +869,7 @@
    "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00004_000.jpg",
    "texture": "assets/00004_000.webp",
    "thumb": "assets/00004_000_thumb.webp",
+   "inside": "assets/00004_000_in.webp",
    "roll": 0,
    "dims": {
     "w0": 0.9265,
@@ -1153,6 +1155,7 @@
    "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00005_000.jpg",
    "texture": "assets/00005_000.webp",
    "thumb": "assets/00005_000_thumb.webp",
+   "inside": "assets/00005_000_in.webp",
    "roll": 0,
    "dims": {
     "w0": 0.9725,
@@ -1438,6 +1441,7 @@
    "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00006_000.jpg",
    "texture": "assets/00006_000.webp",
    "thumb": "assets/00006_000_thumb.webp",
+   "inside": "assets/00006_000_in.webp",
    "roll": 0,
    "dims": {
     "w0": 0.9405,
@@ -2008,6 +2012,7 @@
    "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00008_000.jpg",
    "texture": "assets/00008_000.webp",
    "thumb": "assets/00008_000_thumb.webp",
+   "inside": "assets/00008_000_in.webp",
    "roll": 0,
    "dims": {
     "w0": 2.53,
@@ -2337,6 +2342,7 @@
    "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00009_000.jpg",
    "texture": "assets/00009_000.webp",
    "thumb": "assets/00009_000_thumb.webp",
+   "inside": "assets/00009_000_in.webp",
    "roll": 0,
    "dims": {
     "w0": 1.3995,
@@ -2622,6 +2628,7 @@
    "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00010_000.jpg",
    "texture": "assets/00010_000.webp",
    "thumb": "assets/00010_000_thumb.webp",
+   "inside": "assets/00010_000_in.webp",
    "roll": 0,
    "dims": {
     "w0": 1.177,
@@ -2907,6 +2914,7 @@
    "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00011_000.jpg",
    "texture": "assets/00011_000.webp",
    "thumb": "assets/00011_000_thumb.webp",
+   "inside": "assets/00011_000_in.webp",
    "roll": 0,
    "dims": {
     "w0": 0.9217,
@@ -3192,6 +3200,7 @@
    "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00012_000.jpg",
    "texture": "assets/00012_000.webp",
    "thumb": "assets/00012_000_thumb.webp",
+   "inside": "assets/00012_000_in.webp",
    "roll": 180,
    "dims": {
     "w0": 0.9465,
@@ -3762,6 +3771,7 @@
    "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00014_000.jpg",
    "texture": "assets/00014_000.webp",
    "thumb": "assets/00014_000_thumb.webp",
+   "inside": "assets/00014_000_in.webp",
    "roll": 180,
    "dims": {
     "w0": 1.1765,
@@ -4047,6 +4057,7 @@
    "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00015_000.jpg",
    "texture": "assets/00015_000.webp",
    "thumb": "assets/00015_000_thumb.webp",
+   "inside": "assets/00015_000_in.webp",
    "roll": 0,
    "dims": {
     "w0": 1.2295,
@@ -4332,6 +4343,7 @@
    "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00016_000.jpg",
    "texture": "assets/00016_000.webp",
    "thumb": "assets/00016_000_thumb.webp",
+   "inside": "assets/00016_000_in.webp",
    "roll": 0,
    "dims": {
     "w0": 0.936,

@@ -2,6 +2,7 @@
   "id": "00010_000",
   "file": "00010_000.jpg",
   "rotate": -0.75,
+  "inside": {"file": "00010_001.jpg", "mirror": "x", "scale": 1.00539, "angle": 0.019, "offset": [4341.1, -13.9], "iou": 0.976},
   "panels": [
     {"id": "B", "rect": [1252, 1295, 3060, 2482], "role": "wall"},
     {"id": "A", "rect": [1252, 105, 3060, 1295], "role": "wall", "parent": "B", "hinge": "top"},
