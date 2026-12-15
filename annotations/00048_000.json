@@ -1,0 +1,19 @@
+{
+  "id": "00048_000",
+  "file": "00048_000.jpg",
+  "inside": {"file": "00048_001.jpg", "mirror": "x", "scale": 1.00417, "angle": 0.078, "offset": [7049.2, 59.2], "points": [[1738, 1661, 5280, 1690], [5393, 1661, 1668, 1690], [1738, 5827, 5280, 5949], [5393, 5827, 1668, 5949], [1738, 3016, 5280, 3098], [5393, 4447, 1668, 4541]], "iou": 0.356},
+  "panels": [
+    {"id": "B", "rect": [1738, 1661, 5393, 3016], "role": "wall", "mask": false},
+    {"id": "A", "rect": [1738, 230, 5393, 1661], "role": "wall", "parent": "B", "hinge": "top", "mask": false},
+    {"id": "C", "rect": [1738, 3016, 5393, 4447], "role": "wall", "parent": "B", "hinge": "bottom", "mask": false},
+    {"id": "D", "rect": [1738, 4447, 5393, 5827], "role": "wall", "parent": "C", "hinge": "bottom", "mask": false},
+    {"id": "glue", "poly": [[1738, 5827], [5393, 5827], [5341, 6502], [1866, 6522]], "role": "glue", "parent": "D", "hinge": "bottom", "mask": false},
+    {"id": "capL", "poly": [[358, 1763], [1738, 1702], [1738, 3016], [399, 3031]], "role": "cap", "parent": "B", "hinge": "left", "mask": false},
+    {"id": "capR", "poly": [[5393, 1661], [6696, 1636], [6727, 2893], [5393, 2924]], "role": "cap", "parent": "B", "hinge": "right", "mask": false},
+    {"id": "A_dustL", "poly": [[894, 256], [1738, 230], [1738, 1661], [1687, 1661], [1406, 1467], [910, 1395]], "role": "dust", "parent": "A", "hinge": "left", "layer": 2, "mask": false},
+    {"id": "A_dustR", "poly": [[5393, 230], [6108, 230], [6134, 1278], [6389, 1288], [6389, 1355], [5418, 1595]], "role": "dust", "parent": "A", "hinge": "right", "layer": 2, "mask": false},
+    {"id": "C_dustL", "poly": [[664, 3333], [1457, 3271], [1738, 3118], [1738, 4406], [1508, 4406], [675, 4498]], "role": "dust", "parent": "C", "hinge": "left", "layer": 2, "mask": false},
+    {"id": "C_dustR", "poly": [[5393, 3052], [5674, 3128], [6492, 3220], [6517, 4375], [5418, 4396]], "role": "dust", "parent": "C", "hinge": "right", "layer": 2, "mask": false},
+    {"id": "D_dustL", "poly": [[613, 4779], [1431, 4677], [1763, 4498], [1763, 5827], [1431, 5853], [613, 5853]], "role": "dust", "parent": "D", "hinge": "left", "layer": 3, "mask": false}
+  ]
+}
