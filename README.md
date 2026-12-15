@@ -80,9 +80,10 @@ sheet and the box is framed above it.
 ## Adding a box
 
 1. Find the `film_box_outside` scan in the archive CSV (`filename` column).
-2. `tools/detect.py --write <id>` → draft `annotations/<id>.json` (+ `shots/draft_<id>.jpg`). The draft gets
-   the strip orientation, fold lines and cap/flap split right for most standard cartons; expect to fix
-   root choice, cap vs dust roles, tuck flaps, glue flaps and odd shapes by hand.
+2. `tools/detect.py --write <id>` → draft `annotations/<id>.json` (+ `shots/draft_<id>.jpg`). On the 19 boxes
+   added so far it got the strip orientation right on 13 and the wall-to-wall fold lines within ~50 px on most
+   of those, but the strip's side folds (wall ↔ caps/flaps), root, roles and missing flaps needed hand fixes
+   on every box. Treat it as a starting grid, not an answer.
 3. `tools/overlay.py <id>` and look at `shots/overlay_<id>.jpg` (`--mask` tints what will be cut away).
 4. `tools/prep.py <id>`, then `tools/shoot.sh <id> 1 35` and `tools/shoot.sh <id> 1 -145`.
 
