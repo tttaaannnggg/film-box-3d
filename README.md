@@ -24,10 +24,13 @@ Infrared 750nm (`00036_000`).
 | `tools/sheet.py` | labelled contact sheet of images (e.g. `shots/sheet_closed.jpg`) |
 | `tools/dieline.py` | shared: annotation loading/validation, scan loading + deskew, background mask, inside-scan transform |
 | `boxes.json` | generated geometry + metadata consumed by the viewer; `drop` = the date of the release a box belongs to |
-| `index.html`, `app.js` | archive viewer (one film box at a time); `vendor/` holds three.js r180 + OrbitControls (MIT) |
+| `index.html`, `app.js`, `archive-view.js` | archive viewer (one film box at a time: its one view, picker, die, fold slider); `vendor/` holds three.js r180 + OrbitControls (MIT) |
 | `viewer.js` | shared by both pages: renderer/scene/orbit with the underneath lift, render on demand, framing, foldable box model with lazy textures (wireframe shimmer while loading), `?debug` overlay |
 | `drop-clock.js` | shared by both pages: drop times (00:00 America/Los_Angeles) and the local-only `?now=` fake clock |
-| `drops/` | drops page: `drops.js` (browse/inspect), `world.js` (timeline, shipments, packs), `release.js` (procedural cartons, skins), `schedule.js` + `schedule.json` (weeks) |
+| `router.js` | shared by both pages: views (screen states) and the router (URL <-> view, history, transitions) |
+| `label.js`, `label-style.js` | shared by both pages: the labeller, floating labels for any item (anchored in 3D, leader line to a dot on it, placed clear of the screen edges, the item and the controls); the one label look, also used by the week labels printed on the drops lane |
+| `drops/` | drops page: `drops.js` (router + per-frame loop), `views/` (timeline, shipment, pack, box), `scene.js` (tweens, posing, loaders, residency), `ui.js` (controls, input), `world.js` (timeline, shipments, packs), `release.js` (procedural cartons, skins), `path.js` (collision-free paths + staggering), `collide.js` (`?debug=collide` check), `schedule.js` + `schedule.json` (weeks) |
+| `docs/architecture.md` | how the pages are put together: views, router, items, labeller, loaders, animation paths; adding a view or an item kind |
 | `archive_database.csv` | archive metadata (brand, product, format, ISO, expiry, contributor) |
 
 `assets/` holds the processed box textures the viewer loads (committed so GitHub Pages can serve them); `shots/` is gitignored. See the disclaimer below.
@@ -51,13 +54,17 @@ a plain card colour inside. Failed or stalled texture loads (20 s) are retried w
 so a box never stays a wireframe. The picker is paginated (48 cards at a time as you scroll) and a thumbnail is
 requested only when its card scrolls into view. With `prefers-reduced-motion` the wireframe is static and the
 faces simply fade in. The URL tracks
-`box`, `fold`, `az`, `el`, so any view can be shared. On narrow screens the controls move to a bottom
+`box`, `fold`, `az`, `el`, so any view can be shared. Without `?box=` the page opens on a random dropped box (not
+the one shown last time) and writes it into the URL, so a reload keeps it; the die next to the picker loads another
+random one (never the same twice in a row). On narrow screens the controls move to a bottom
 sheet and the box is framed above it. The camera orbits all the way underneath: below ~5° elevation the model
 floats up off the ground (its shadow fades) so you can look at its bottom; `el` may be negative (`el=-60`
 starts lifted). The scene renders on demand, only when something changes (or a box is loading). The camera's
 near/far planes follow the orbit distance, panels that are covered when a box is closed (dust, tuck and glue
 flaps) aren't drawn, and the layer spacing grows with the box, so folded layers don't z-fight (phones included);
 the shadow frustum is fitted to what is on stage and texel-snapped, so shadows stay sharp and still in motion.
+A small floating label (brand product / format · ISO · expiry) points at the box when it is loaded or picked; it
+fades out after a few seconds of orbiting and comes back on a tap.
 
 `?debug=1` (both pages) shows draw calls, triangles, GPU geometries/textures (`renderer.info.memory`), bytes
 fetched and the JS heap; `?debug=slow` delays every film-box texture by 1.5 s (preview hosts only) to look at
@@ -89,7 +96,32 @@ out one by one and settle spaced out in a row in front of it — the row you bro
 timeline → a shipment's packs → a pack's film boxes → a film box (brought out of its row, with a fold slider,
 credit and "open in archive" `../?box=<id>`). Back (Esc, ↑, browser back) reverses it exactly: contents go back
 into their slots, flaps close. You can orbit/zoom at every level, also from underneath. Sealed packs can be
-inspected but don't open.
+inspected but don't open. Tapping the opened pack's carton (or its label) packs it up: the film boxes go back in
+and it returns to the shipment, exactly like Back; the same for the opened shipper (back to the timeline). Film
+boxes and packs in front of them win the tap; on desktop the pointer shows what can be tapped, and hovering an
+open container labels it (`TE PACK · CLOSE`).
+An opened pack's film boxes are arranged by size so that every one stays in sight and easy to tap (`rowLayout` in
+`drops/release.js`): by standing height, the tallest in the back row and the smallest in front (rows of at most 7);
+within a row the tallest stand in the middle with the others outwards, and shorter boxes stand a little further
+forward. Browsing (←/→, swipe) follows that arrangement: the back row left to right, then the next row forward.
+Every box of every scheduled pack is tappable when opened on a 390×844 phone (the smallest tap area: about 20×20 px
+in the 21-box launch display, none hidden; release order left some launch boxes fully behind others).
+Nothing passes through anything while it moves (`drops/path.js`): packs and film boxes leave their container
+straight up until they clear its walls and open flaps (real bounding boxes + a margin), travel above everything,
+and come straight down onto their spot, which sits clear of the open front flap; their starts are staggered so
+that no two swept volumes meet (planned once per shipment / release), and going back in plays the same paths in
+reverse (last out, first in). A pack brought forward first slides straight out of its row; siblings glide away
+from it (packs still in the shipper ride along with it). An inspected film box comes straight forward into a lane
+in front of the display once the boxes in front of it have slid aside, and goes back refolded first; browsing
+at that level slides the boxes along the lane. With `prefers-reduced-motion` things move into place at once.
+A floating label points at the focused item once the camera has settled on it, in the look of the week labels
+printed on the lane (plain text, no panel or halo: bold title, small uppercase subtitle, thin grey rule): shipment
+`2026-W51` / `15–20 DEC · 6 PACKS`; pack `2026-12-16` / `TE PACK · 5 BOXES` (sealed: `SEALED`, nothing about its
+contents); film box `KODAK GOLD 200` / `35MM · ISO 200 · EXP 2013-10` (the archive's label too). It stays legible
+by where it sits: over empty background, clear of the item, the other things on stage and the controls (above,
+lifted above what stands behind, below or beside; else the clear spot nearest the item). A leader line runs from
+its underline to a dot on the item; it hides as soon as anything moves or the selection changes, follows the item
+while you orbit, and a tap on it does what tapping the item does.
 The focused level gets the whole stage: when you inspect, the other weeks / the shipper and sibling packs /
 sibling film boxes glide out of frame and stop rendering (no draw calls, shadows or picking) until you step back.
 Loading follows the stage: the timeline and shipments fetch no film-box assets (cartons are procedural); a pack
@@ -105,8 +137,10 @@ URLs: `drops/` (timeline; `?at=<week>`), `drops/?week=2026-W51[&day=<date>]` (sh
 `drops/?release=<id>` (pack; a deep link plays its unload from the shipper, or starts opened with
 `prefers-reduced-motion`), `drops/?release=<id>&box=<box id>`, `drops/?week=<week>&sealed=<date>`; `t=<0..1>`
 scrubs a pack's unload + opening deterministically (media frames), `az`/`el` set the camera, `ui=0` hides the
-controls, `debug=1` exposes draw calls and visible meshes per frame as `globalThis.__drops`. Relative URLs only,
-so it works under any subpath.
+controls, `debug=1` exposes draw calls and visible meshes per frame as `globalThis.__drops`; `debug=collide`
+(preview hosts only) samples every animation the page starts (the page jumps to its end) and logs any two film
+boxes / carton slabs (walls, floor, flaps) whose oriented bounding boxes meet, with ids and time
+(`globalThis.__collide`; `drops/collide.js`). Relative URLs only, so it works under any subpath.
 
 Sharing a drop: the drop is experienced in the browser, so messages link `drops/d/<date>/`, a small static page
 with Open Graph / Twitter card meta (title, description, a 1200×630 card) that redirects to
