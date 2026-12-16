@@ -228,6 +228,8 @@ def main():
     os.makedirs(os.path.join(dl.ROOT, "shots"), exist_ok=True)
     for box_id in args.ids or dl.box_ids():
         box = dl.load_box(box_id)
+        if box.get("model") == "round":  # tins and caps: one lid photo, no inside print
+            continue
         cur = box.get("inside")
         if cur is False:
             print(f"{box_id}: inside disabled")

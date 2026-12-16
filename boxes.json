@@ -15070,6 +15070,38 @@
    "drop": "2026-12-16"
   },
   {
+   "id": "00173_000",
+   "model": "round",
+   "kind": "tin",
+   "file": "00173_000.jpg",
+   "brand": "Konica",
+   "product": "Konica Color II",
+   "format": "35mm",
+   "iso": "100",
+   "process": "C-41",
+   "expiry": "1985-01",
+   "contributor": "Camera.Riley",
+   "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00173_000.jpg",
+   "subtype": "Bulk Roll",
+   "texture": "assets/00173_000.webp",
+   "texture_md": "assets/00173_000_md.webp",
+   "thumb": "assets/00173_000_thumb.webp",
+   "roll": 0,
+   "round": {
+    "d": 3.2031,
+    "base_d": 3.1654,
+    "h": 1.2598,
+    "lid_h": 0.2835,
+    "rim": 0.05,
+    "contents": "roll",
+    "body": "metal",
+    "lid_wall": {
+     "color": "#434741",
+     "metal": true
+    }
+   }
+  },
+  {
    "id": "00316_000",
    "file": "00316_000.jpg",
    "brand": "Svema",
@@ -15664,6 +15696,230 @@
     }
    ],
    "drop": "2026-12-18"
+  },
+  {
+   "id": "00374_000",
+   "model": "round",
+   "kind": "tin",
+   "file": "00374_000.jpg",
+   "brand": "Agfa",
+   "product": "Isopan ISS",
+   "format": "35mm",
+   "iso": "100",
+   "process": "BW",
+   "expiry": "Unknown",
+   "contributor": "Pelicram",
+   "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00374_000.jpg",
+   "subtype": "Bulk Roll",
+   "texture": "assets/00374_000.webp",
+   "texture_md": "assets/00374_000_md.webp",
+   "thumb": "assets/00374_000_thumb.webp",
+   "roll": 0,
+   "round": {
+    "d": 1.3764,
+    "base_d": 1.3386,
+    "h": 1.2598,
+    "lid_h": 0.2835,
+    "rim": 0.05,
+    "contents": "roll",
+    "body": "metal",
+    "lid_wall": {
+     "color": "#aba7a2",
+     "metal": true
+    }
+   }
+  },
+  {
+   "id": "00375_000",
+   "model": "round",
+   "kind": "tin",
+   "file": "00375_000.jpg",
+   "brand": "Ilford",
+   "product": "FP3 Series 2",
+   "format": "35mm",
+   "iso": "125",
+   "process": "BW",
+   "expiry": "1960-11",
+   "contributor": "Pelicram",
+   "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00375_000.jpg",
+   "subtype": "Bulk Roll",
+   "texture": "assets/00375_000.webp",
+   "texture_md": "assets/00375_000_md.webp",
+   "thumb": "assets/00375_000_thumb.webp",
+   "roll": 0,
+   "round": {
+    "d": 1.4709,
+    "base_d": 1.4331,
+    "h": 1.2598,
+    "lid_h": 0.2835,
+    "rim": 0.05,
+    "contents": "roll",
+    "body": "metal",
+    "lid_wall": {
+     "color": "#979591",
+     "metal": true
+    }
+   }
+  },
+  {
+   "id": "00376_000",
+   "model": "round",
+   "kind": "tin",
+   "file": "00376_000.jpg",
+   "brand": "Kodak",
+   "product": "Plus-X",
+   "format": "35mm",
+   "iso": "Unknown",
+   "process": "BW",
+   "expiry": "1958-01",
+   "contributor": "Pelicram",
+   "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00376_000.jpg",
+   "subtype": "Bulk Roll",
+   "texture": "assets/00376_000.webp",
+   "texture_md": "assets/00376_000_md.webp",
+   "thumb": "assets/00376_000_thumb.webp",
+   "roll": 0,
+   "round": {
+    "d": 1.6157,
+    "base_d": 1.578,
+    "h": 1.2598,
+    "lid_h": 0.2835,
+    "rim": 0.05,
+    "contents": "roll",
+    "body": "metal",
+    "lid_wall": {
+     "color": "#827f7d",
+     "metal": true
+    }
+   }
+  },
+  {
+   "id": "00377_000",
+   "model": "round",
+   "kind": "tin",
+   "file": "00377_000.jpg",
+   "brand": "Ilford",
+   "product": "FP3",
+   "format": "35mm",
+   "iso": "125",
+   "process": "BW",
+   "expiry": "1959-03",
+   "contributor": "Pelicram",
+   "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00377_000.jpg",
+   "subtype": "Bulk Roll",
+   "texture": "assets/00377_000.webp",
+   "texture_md": "assets/00377_000_md.webp",
+   "thumb": "assets/00377_000_thumb.webp",
+   "roll": 0,
+   "round": {
+    "d": 1.4803,
+    "base_d": 1.4425,
+    "h": 1.2598,
+    "lid_h": 0.2835,
+    "rim": 0.05,
+    "contents": "roll",
+    "body": "metal",
+    "lid_wall": {
+     "color": "#979698",
+     "metal": true
+    }
+   }
+  },
+  {
+   "id": "00378_000",
+   "model": "round",
+   "kind": "tin",
+   "file": "00378_000.jpg",
+   "brand": "Kodak",
+   "product": "Panatomic-X",
+   "format": "35mm",
+   "iso": "Unknown",
+   "process": "BW",
+   "expiry": "1958-03",
+   "contributor": "Pelicram",
+   "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00378_000.jpg",
+   "subtype": "Bulk Roll",
+   "texture": "assets/00378_000.webp",
+   "texture_md": "assets/00378_000_md.webp",
+   "thumb": "assets/00378_000_thumb.webp",
+   "roll": 0,
+   "round": {
+    "d": 1.6157,
+    "base_d": 1.578,
+    "h": 1.2598,
+    "lid_h": 0.2835,
+    "rim": 0.05,
+    "contents": "roll",
+    "body": "metal",
+    "lid_wall": {
+     "color": "#757578",
+     "metal": true
+    }
+   }
+  },
+  {
+   "id": "00379_000",
+   "model": "round",
+   "kind": "tin",
+   "file": "00379_000.jpg",
+   "brand": "Kodak",
+   "product": "Plus-X",
+   "format": "35mm",
+   "iso": "Unknown",
+   "process": "BW",
+   "expiry": "1957-06",
+   "contributor": "Pelicram",
+   "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00379_000.jpg",
+   "subtype": "Bulk Roll",
+   "texture": "assets/00379_000.webp",
+   "texture_md": "assets/00379_000_md.webp",
+   "thumb": "assets/00379_000_thumb.webp",
+   "roll": 0,
+   "round": {
+    "d": 1.6157,
+    "base_d": 1.578,
+    "h": 1.2598,
+    "lid_h": 0.2835,
+    "rim": 0.05,
+    "contents": "roll",
+    "body": "metal",
+    "lid_wall": {
+     "color": "#7b7a7b",
+     "metal": true
+    }
+   }
+  },
+  {
+   "id": "00380_000",
+   "model": "round",
+   "kind": "tin",
+   "file": "00380_000.jpg",
+   "brand": "Agfa",
+   "product": "Agfacolor Umkehr-Ultra T",
+   "format": "35mm",
+   "iso": "Unknown",
+   "process": "Unknown",
+   "expiry": "Unknown",
+   "contributor": "Pelicram",
+   "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00380_000.jpg",
+   "subtype": "Single Pack",
+   "texture": "assets/00380_000.webp",
+   "texture_md": "assets/00380_000_md.webp",
+   "thumb": "assets/00380_000_thumb.webp",
+   "roll": 0,
+   "round": {
+    "d": 1.0142,
+    "base_d": 0.9764,
+    "h": 1.7323,
+    "lid_h": 0.378,
+    "rim": 0.06,
+    "contents": "cassette",
+    "body": "metal",
+    "lid_wall": {
+     "color": "#ae918c",
+     "metal": true
+    }
+   }
   },
   {
    "id": "00387_000",
@@ -17410,6 +17666,38 @@
     }
    ],
    "drop": "2026-12-20"
+  },
+  {
+   "id": "00829_002",
+   "model": "round",
+   "kind": "cap",
+   "file": "00829_002.jpg",
+   "brand": "Kodak",
+   "product": "T-MAX 400 Pro",
+   "format": "35mm",
+   "iso": "400",
+   "process": "BW",
+   "expiry": "2004-06",
+   "contributor": "Kristof Lemp",
+   "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00829_002.jpg",
+   "subtype": "Refill",
+   "texture": "assets/00829_002.webp",
+   "texture_md": "assets/00829_002_md.webp",
+   "thumb": "assets/00829_002_thumb.webp",
+   "roll": 0,
+   "round": {
+    "d": 1.1213,
+    "base_d": 1.0646,
+    "h": 1.6063,
+    "lid_h": 0.252,
+    "rim": 0.07,
+    "contents": "cassette",
+    "body": "black",
+    "lid_wall": {
+     "color": "#26252c",
+     "metal": false
+    }
+   }
   }
  ]
 }

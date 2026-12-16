@@ -5,6 +5,7 @@ Usage: tools/overlay.py [--scans DIR] [--ann FILE] [--mask] [--width PX] ID [ID 
 Rect outlines are coloured by role, the hinge edge is drawn thick, labels show id/role/fold.
 --ann draws another annotation file (e.g. a detect.py draft); --mask tints what the texture alpha drops.
 Multi-scan boxes (`scans`) are drawn on prep's atlas: the scans packed side by side or stacked.
+Round items (`"model": "round"`): the lid outline (green), the rim ring (orange), the print's up direction (magenta).
 """
 import argparse
 import json
@@ -15,6 +16,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dieline as dl  # noqa: E402
+import round_model  # noqa: E402
 
 COLOURS = {"wall": (230, 30, 30), "cap": (20, 90, 255), "dust": (0, 170, 60), "tuck": (230, 0, 200),
            "glue": (255, 140, 0), "hanger": (0, 190, 200)}
@@ -82,7 +84,9 @@ def main():
         else:
             box = dl.load_box(box_id)
         out = args.out or os.path.join(dl.ROOT, "shots", f"overlay_{box_id}.jpg")
-        draw(box, args.scans, args.width, args.mask).save(out, quality=85)
+        im = round_model.draw(box, args.scans, args.width) if box.get("model") == "round" else \
+            draw(box, args.scans, args.width, args.mask)
+        im.save(out, quality=85)
         print(out)
 
 

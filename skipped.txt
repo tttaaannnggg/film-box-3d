@@ -1,4 +1,4 @@
-# id  reason   (items the daily batch could not fold into a box)
+# id  reason   (items the daily batch could not fold into a box or build as a round tin/cap)
 00288_000  Gevaert: closed sheet-film box photographed from one side, not a dieline
 00030_001  Rollei Infrared: mislabelled outside scan, it is the inside print of 00030_000 (used there as its inside scan)
 00098_000  Agfa Autolith Repo: paper-wrapped sheet-film package photographed from one side, not a dieline
@@ -10,4 +10,16 @@
 00031_003  Polaroid GridFilm: mislabelled outside scan, it is the inside print of 00031_001 (used in 00031_000 as its inside scan)
 00156_001  Polaroid Color SX-70: back half of the two-scan box 00156_000 (annotated there via "scans")
 00157_001  Polaroid Color 600 Round Frame: back half of the two-scan box 00157_000 (annotated there via "scans")
-00173_000  Konica Color II: 35mm bulk-film tin (lid photographed), not a carton
+00324_001  SupaSnaps Snappit Film: 126 cartridge and its foil wrap photographed flat, not a carton or a round lid
+00381_003  Kodak Kodachrome 40 Super 8: square movie-film cartridge photographed flat, not round
+00388_003  Walgreen All Purpose 620: paper/foil-wrapped roll photographed flat, not round
+00395_001  Impossible Project SX-70 color: flat instant-film pack cartridge (front), not round
+00395_002  Impossible Project SX-70 color: flat instant-film pack cartridge (back), not round
+00396_002  Lomography Tiger 110: crumpled foil wrap photographed flat, not round
+00512_000  Reflx Lab 320D: flat cassette label print, out of scope for now
+00513_000  Reflx Lab 640T: flat cassette label print, out of scope for now
+00829_003  Kodak T-MAX 400 Pro: phone photo of the 35 mm cassette from the side, not a top-down lid (its cap is 00829_002)
+00830_002  Kodak Ektacolor Pro Gold 1000 120: paper-backed roll photographed in hand from the side, not round top-down
+00832_001  Porst Color Super CN: 35 mm cassette photographed from the side, not a top-down lid
+00833_007  Porst Colorfilm N 21: 126 cartridge and its foil wrap photographed flat, not round
+00833_008  Porst Colorfilm N 21: crumpled foil wrap photographed flat, not round

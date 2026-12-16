@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Turn flat film-box scans + annotations/<id>.json into assets/<id>.webp (RGBA), assets/<id>_thumb.webp
-and boxes.json.
+and boxes.json. Round items (`"model": "round"`: tins, canister caps) go through round_model.prep_entry.
 
 Usage: tools/prep.py [--scans DIR] [--csv archive_database.csv] [--debug DIR] [ID ...]
 Stdlib + Pillow only.
@@ -18,6 +18,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dieline as dl  # noqa: E402
 import release  # noqa: E402
+import round_model  # noqa: E402
 from release import apply_drops  # noqa: E402
 
 OUT_LONG = 2560   # output texture longest side (multi-scan boxes: per scan)
@@ -257,6 +258,12 @@ def main():
     for box_id in args.ids or dl.box_ids():
         t0 = time.time()
         box = dl.load_box(box_id)
+        if box.get("model") == "round":
+            row = round_model.csv_row(args.csv, box["file"])
+            meta = {**load_meta(args.csv, box["file"]), "subtype": row["item_subtype"].strip()}
+            entries[box_id] = e = round_model.prep_entry(box_id, box, args.scans, dl.ROOT, meta)
+            print(f"{box_id}: round {box['kind']} in {time.time() - t0:.1f}s, {e['round']}", file=sys.stderr)
+            continue
         im, ims, offsets = dl.open_atlas(box, args.scans)
         panels = dl.normalize(box, offsets)
         alpha = box_alpha(ims, offsets, panels, im.size)

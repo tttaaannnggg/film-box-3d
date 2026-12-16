@@ -1,0 +1,13 @@
+{
+  "id": "00374_000",
+  "file": "00374_000.jpg",
+  "model": "round",
+  "kind": "tin",
+  "ellipse": {"cx": 1282.9, "cy": 1291.4, "a": 1035.3, "b": 1027.3, "angle": 114.5},
+  "roll": 0,
+  "diameter_mm": 43.7,
+  "height_mm": 40.0,
+  "lid_mm": 9.0,
+  "rim": 0.05,
+  "contents": "roll"
+}
