@@ -32,6 +32,9 @@
     #grid button[aria-current=true] { border-color: #2457a6; box-shadow: 0 0 0 1px #2457a6; }
     #grid img { width: 72px; height: 72px; object-fit: contain; }
     #grid b { font-weight: 600; }
+    #grid .more { grid-column: 1 / -1; height: 1px; }
+    #drops { position: absolute; top: 14px; right: 16px; font-size: 13px; color: #666; text-decoration: none; }
+    #drops:hover { color: #222; }
     @media (max-width: 600px) {
       /* phones: controls in a bottom sheet so the box (framed in the upper part) stays visible */
       #bar { top: auto; bottom: calc(8px + env(safe-area-inset-bottom)); left: 8px; width: calc(100vw - 16px); }
@@ -55,6 +58,7 @@
     </div>
     <div id="label"></div>
   </div>
+  <a id="drops" href="drops/">Drops →</a>
   <div id="picker" class="card" role="dialog" aria-label="Boxes" hidden>
     <div class="row">
       <input id="q" type="search" placeholder="Search brand, product, format…" autocomplete="off">

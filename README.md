@@ -13,15 +13,21 @@ Infrared 750nm (`00036_000`).
 | Path | What |
 | --- | --- |
 | `annotations/<id>.json` | panel tree per box (scan px), see below |
-| `tools/prep.py` | scan → `assets/<id>.webp` (RGBA, background removed), `assets/<id>_thumb.webp`, `assets/<id>_in.webp` (inside print, if registered), `boxes.json` |
+| `tools/prep.py` | scan → `assets/<id>.webp` (RGBA, background removed, 2560 px), `assets/<id>_md.webp` (1024 px), `assets/<id>_thumb.webp`, `assets/<id>_in.webp` + `_in_md.webp` (inside print, if registered), `boxes.json` |
 | `tools/inside.py` | registers the archive's `film_box_inside` scan to the outside scan → `"inside"` in the annotation + check overlay `shots/inside_<id>.jpg` |
 | `tools/detect.py` | proposes a draft panel tree from the scan (deskew, strip + fold lines, caps/flaps) |
 | `tools/overlay.py` | draws an annotation on its scan → `shots/overlay_<id>.jpg` |
-| `tools/shoot.sh` | headless Chrome screenshot of `?box=<id>&fold=<0..1>&az=<deg>[&el=<deg>]` into `shots/` (args: `id fold [az] [el]`) |
+| `tools/shoot.sh` | headless Chrome screenshot of `?box=<id>&fold=<0..1>&az=<deg>[&el=<deg>]` into `shots/` (args: `id fold [az] [el]`; `el` may be negative) |
+| `tools/headless.py` | the one way tools run headless Chrome: a lock file allows ONE instance at a time (little RAM), temp profile removed, process group killed afterwards |
+| `releases.json`, `tools/release.py` | releases, dropped and scheduled (newest first); `release.py schedule <box ids...>` (5 per day after the latest), `schedule --list`, `unschedule <date>`, `add <id> <box ids...> [--title T] [--date D]`, `rm <id>`, `list`, `weeks` |
+| `tools/release_media.py` | a release's preview still `shots/release_<id>.png` (1200×630, as at 00:01 LA on its drop date); `--og` writes the committed link page `drops/d/<date>/` + card `drops/og/<date>.jpg` (sealed until the drop, by the real clock); `--sheet` a QA frame sheet; `--timeline` the drops page card |
 | `tools/sheet.py` | labelled contact sheet of images (e.g. `shots/sheet_closed.jpg`) |
 | `tools/dieline.py` | shared: annotation loading/validation, scan loading + deskew, background mask, inside-scan transform |
-| `boxes.json` | generated geometry + metadata consumed by the viewer |
-| `index.html`, `app.js` | viewer; `vendor/` holds three.js r180 + OrbitControls (MIT) |
+| `boxes.json` | generated geometry + metadata consumed by the viewer; `drop` = the date of the release a box belongs to |
+| `index.html`, `app.js` | archive viewer (one film box at a time); `vendor/` holds three.js r180 + OrbitControls (MIT) |
+| `viewer.js` | shared by both pages: renderer/scene/orbit with the underneath lift, render on demand, framing, foldable box model with lazy textures (wireframe shimmer while loading), `?debug` overlay |
+| `drop-clock.js` | shared by both pages: drop times (00:00 America/Los_Angeles) and the local-only `?now=` fake clock |
+| `drops/` | drops page: `drops.js` (browse/inspect), `world.js` (timeline, shipments, packs), `release.js` (procedural cartons, skins), `schedule.js` + `schedule.json` (weeks) |
 | `archive_database.csv` | archive metadata (brand, product, format, ISO, expiry, contributor) |
 
 `assets/` holds the processed box textures the viewer loads (committed so GitHub Pages can serve them); `shots/` is gitignored. See the disclaimer below.
@@ -37,10 +43,99 @@ python3 -m http.server 8799 --bind 127.0.0.1                      # any static s
 tools/shoot.sh 00036_000 1 -145                                   # optional headless screenshot
 ```
 
-The viewer only fetches the selected box's textures (outside, plus inside if it has one); thumbnails load when
-the picker opens. Boxes without an inside texture get a plain card colour on the inside faces. The URL tracks
+Nothing is fetched before it is needed. The selected box shows up at once as a wireframe of its panels (right
+shape and fold state) with a shimmer band sweeping across it; its 1024 px texture (`_md`) fleshes the faces out
+along the same sweep, then the full 2560 px texture crossfades in. The inside print is fetched only once the box
+is unfolded, or straight away for boxes with a hang tab (its inside face shows when closed); boxes without one get
+a plain card colour inside. Failed or stalled texture loads (20 s) are retried with backoff, alternating sizes,
+so a box never stays a wireframe. The picker is paginated (48 cards at a time as you scroll) and a thumbnail is
+requested only when its card scrolls into view. With `prefers-reduced-motion` the wireframe is static and the
+faces simply fade in. The URL tracks
 `box`, `fold`, `az`, `el`, so any view can be shared. On narrow screens the controls move to a bottom
-sheet and the box is framed above it.
+sheet and the box is framed above it. The camera orbits all the way underneath: below ~5° elevation the model
+floats up off the ground (its shadow fades) so you can look at its bottom; `el` may be negative (`el=-60`
+starts lifted). The scene renders on demand, only when something changes (or a box is loading). The camera's
+near/far planes follow the orbit distance, panels that are covered when a box is closed (dust, tuck and glue
+flaps) aren't drawn, and the layer spacing grows with the box, so folded layers don't z-fight (phones included);
+the shadow frustum is fitted to what is on stage and texel-snapped, so shadows stay sharp and still in motion.
+
+`?debug=1` (both pages) shows draw calls, triangles, GPU geometries/textures (`renderer.info.memory`), bytes
+fetched and the JS heap; `?debug=slow` delays every film-box texture by 1.5 s (preview hosts only) to look at
+the loading state.
+
+## Drops
+
+Boxes are scheduled ahead of time: `tools/release.py schedule <ids>` puts them in releases on the next free days
+(5 per day, skin from the weekly rotation) and writes each box's `drop` date into `boxes.json` (prep keeps it).
+A release **drops at 00:00 America/Los_Angeles on its date**, whatever the viewer's time zone. Until then the
+archive doesn't list its boxes (`?box=<id>` acts like an unknown id; no thumbnail or texture is requested) and
+the drops page shows it as a sealed pack with only its date and skin (label "CONTENTS SEALED"; no names, item
+count or lot derived from its contents). The drops page re-checks every minute and reloads into the same
+place when something drops. The data is in the public repo; only the pages hide it. For checking, `?now=<ISO
+8601>` sets a running fake clock on both pages, honoured only on 127.0.0.1, localhost and the tailnet preview
+100.122.218.15 (`PREVIEW_HOSTS` in `drop-clock.js`).
+
+`drops/` shows the releases. Every week is a **shipment**: one plain master shipper (brown kraft in
+even weeks counted from the launch week, white in odd weeks) holding a **pack** per day of the week (the launch
+week starts on the launch day), all packed snugly inside it: released days' packs show slit tape, days not
+dropped yet are sealed packs. All shipments up to the last scheduled week stand closed along a timeline lane;
+it opens on the current week. Everything is derived from `releases.json` dates and `drops/schedule.json`
+(launch date, pack-skin rotation, shipper colours); `drops/schedule.js` and `tools/release.py` implement the
+same rules.
+
+Two modes, repeated at every level: **browse** a row (←/→, the ‹ › buttons, scroll, swipe) and **inspect** the
+focused item (click/tap it, Enter). Inspecting a container comes forward and opens it, and its contents come
+out one by one and settle spaced out in a row in front of it — the row you browse next: shipments along the
+timeline → a shipment's packs → a pack's film boxes → a film box (brought out of its row, with a fold slider,
+credit and "open in archive" `../?box=<id>`). Back (Esc, ↑, browser back) reverses it exactly: contents go back
+into their slots, flaps close. You can orbit/zoom at every level, also from underneath. Sealed packs can be
+inspected but don't open.
+The focused level gets the whole stage: when you inspect, the other weeks / the shipper and sibling packs /
+sibling film boxes glide out of frame and stop rendering (no draw calls, shadows or picking) until you step back.
+Loading follows the stage: the timeline and shipments fetch no film-box assets (cartons are procedural); a pack
+fetches its film boxes' `_md` textures when it is opened (wireframes until they arrive); an inspected box gets its
+full texture, the inside print only once it is unfolded, and the next box's full texture is prefetched when the
+browser is idle; put back, it returns to `_md`. Film boxes off stage for 20 s give their textures back (and the
+longest-hidden go first beyond 12 loaded boxes); they reload, wireframe first, when they come back on stage.
+Cartons off stage for 20 s free their GPU copies, and a pack that was brought forward goes back to the low
+carton resolution. Carton faces that carry nothing pack-specific (inside faces, plain and skin-only prints,
+edges, tape) are one shared texture per skin and size.
+
+URLs: `drops/` (timeline; `?at=<week>`), `drops/?week=2026-W51[&day=<date>]` (shipment, focused pack),
+`drops/?release=<id>` (pack; a deep link plays its unload from the shipper, or starts opened with
+`prefers-reduced-motion`), `drops/?release=<id>&box=<box id>`, `drops/?week=<week>&sealed=<date>`; `t=<0..1>`
+scrubs a pack's unload + opening deterministically (media frames), `az`/`el` set the camera, `ui=0` hides the
+controls, `debug=1` exposes draw calls and visible meshes per frame as `globalThis.__drops`. Relative URLs only,
+so it works under any subpath.
+
+Sharing a drop: the drop is experienced in the browser, so messages link `drops/d/<date>/`, a small static page
+with Open Graph / Twitter card meta (title, description, a 1200×630 card) that redirects to
+`drops/?release=<id>`. `tools/release_media.py <date> --og` writes it; until the date has dropped (real clock) the
+card is the sealed pack and the text only names the date, so the page can be pushed ahead; re-run after the
+drop for the opened pack and its film boxes. `drops/index.html` carries the page's own card (`drops/og/drops.jpg`,
+closed shippers only).
+
+### Carton skins and the weekly rotation
+
+Skins (`SKINS` in `drops/release.js`): `kraft` (brown kraft), `white` (white-lined, black print, clear tape),
+`te` (warm grey, black + signal orange), `kodak` (yellow, red + black), `fuji` (green, white print), `ilford`
+(matte black, white print, silver tape), plus fictional-world styles (evoked, no real marks): `marathon` (bone
+white, acid yellow-green blocks, registration crosses, hazard bars, tag label with the item count), `nostromo`
+(dirty pale olive, stencil, hazard chevrons, grime, green micro-text), `aperture` (glossy white, thin lines,
+made-up test pictograms, orange + blue). The shipping label stays white.
+
+Pack skins rotate weekly through `rotation` in `drops/schedule.json` (te, marathon, kodak, aperture, fuji,
+nostromo, ilford; kraft and white are the shipper colours). `release.py add` writes the skin into the entry
+(`--skin` overrides, any skin; re-adding keeps it), so a later change to the rotation never repaints past
+releases.
+
+```sh
+python3 tools/release.py schedule 00021_000 00022_000 00093_000 00029_000 00163_000   # next free day, its skin
+python3 tools/release.py schedule --list            # calendar: date, skin, dropped/scheduled, boxes; days ahead
+python3 tools/release.py --now 2026-12-16T00:01-08:00 weeks   # weeks -> shipment -> days, as at that time
+python3 tools/release.py which 2026-12-21           # marathon
+python3 tools/release_media.py 2026-12-16 --og      # link page + card (sealed until it drops) + shots/ still; ~1 min
+```
 
 ## Annotation format (`annotations/<id>.json`)
 
@@ -79,6 +174,9 @@ sheet and the box is framed above it.
 - `mask` (default true): false makes the panel's rect/`poly` fully opaque, skipping background removal and hull —
   for white card on the white scanner bed where the flood fill eats whole panels (use a tight `poly` for flaps).
 - `stage` (`[t0,t1]`) overrides fold timing.
+- `detached: true`: the panel is a separate piece scanned elsewhere on the sheet (e.g. the glued-on back of a
+  multi-pack): its own `rect` is kept instead of taking the parent's span, then it hangs on `hinge` like any child.
+  Place it so its print reads the way it would if it were cut in one piece with the parent (same span length).
 
 ### Inside scan (`"inside"`)
 

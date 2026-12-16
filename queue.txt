@@ -1,14 +1,14 @@
 # id  brand | product   (regenerate: tools/queue.py)
-00021_000  Kodak | Gold 200
-00022_000  Fujifilm | Fujicolor Pro 400H
-00093_000  Agfa | APX
-00029_000  Polaroid | PolaChrome 35mm
-00163_000  ORWO | NP 20 SL
-00048_000  Ilford | Delta 100 Professional
-00078_000  Lomography | Lomochrome Purple
-00130_000  Svema | Foto 400
-00070_000  Foma | Fomapan Creative 200
-00039_000  Konica | Infrared 750nm
+00024_000  Kodak | Kodacolor-X
+00023_000  Fujifilm | Fujichrome Velvia 100F
+00098_000  Agfa | Autolith Repo
+00031_000  Polaroid | GridFilm
+00359_000  ORWO | Chrom UT21
+00083_000  Ilford | HP5 Plus
+00134_000  Lomography | Orca
+00316_000  Svema | Foto 200
+00074_000  Foma | Fomapan21
+00138_000  Konica | KonicaColor VX 200
 00288_000  Gevaert | Ultra Panchro Normal
 00030_000  Rollei | Infrared
 00473_000  Lucky | C200
@@ -125,16 +125,16 @@
 00700_000  Werlisa | Werlisa Sport 100
 00774_000  Yashica | Film for Color Prints
 00051_000  York Photo Labs | DXG 200
-00024_000  Kodak | Kodacolor-X
-00023_000  Fujifilm | Fujichrome Velvia 100F
-00098_000  Agfa | Autolith Repo
-00031_000  Polaroid | GridFilm
-00359_000  ORWO | Chrom UT21
-00083_000  Ilford | HP5 Plus
-00134_000  Lomography | Orca
-00316_000  Svema | Foto 200
-00074_000  Foma | Fomapan21
-00138_000  Konica | KonicaColor VX 200
+00025_000  Kodak | Ektachrome 64
+00032_000  Fujifilm | Fujichrome Professional 100D
+00101_000  Agfa | Isopan FF
+00031_001  Polaroid | GridFilm
+00394_000  ORWO | NP15
+00090_000  Ilford | HP5 Plus
+00141_000  Lomography | Fantome
+00387_000  Svema | Foto 64
+00092_000  Foma | Fomapan Creative 200
+00173_000  Konica | Konica Color II
 00389_000  Gevaert | Superchrome
 00030_001  Rollei | Infrared
 00474_000  Lucky | SHD400
@@ -191,16 +191,16 @@
 00769_000  Seed | Dry Plates
 00369_000  VEB Fotochemische Werke Berlin | Dekopan Super S
 00131_000  Wolfen | NP100
-00025_000  Kodak | Ektachrome 64
-00032_000  Fujifilm | Fujichrome Professional 100D
-00101_000  Agfa | Isopan FF
-00031_001  Polaroid | GridFilm
-00394_000  ORWO | NP15
-00090_000  Ilford | HP5 Plus
-00141_000  Lomography | Fantome
-00387_000  Svema | Foto 64
-00092_000  Foma | Fomapan Creative 200
-00173_000  Konica | Konica Color II
+00026_000  Kodak | Kodachrome 64
+00034_000  Fujifilm | Fujicolor NPL 160
+00115_000  Agfa | Agfapan Rapid
+00156_000  Polaroid | Color SX-70 Film
+00408_000  ORWO | OrwoChrom UT18
+00111_000  Ilford | FP4 Plus
+00143_000  Lomography | Tiger
+00393_000  Svema | Foto 32
+00127_000  Foma | Ortho 400
+00267_000  Konica | Centuria 200
 00429_000  Gevaert | Infra-R
 00047_000  Rollei | Infrared
 00479_000  Lucky | C200
@@ -232,16 +232,16 @@
 00748_000  Candido | Candido400
 00360_000  CatLABS | X Film 80 MKII
 00362_000  Film Corporation of America | TriFCA 35
-00026_000  Kodak | Kodachrome 64
-00034_000  Fujifilm | Fujicolor NPL 160
-00115_000  Agfa | Agfapan Rapid
-00156_000  Polaroid | Color SX-70 Film
-00408_000  ORWO | OrwoChrom UT18
-00111_000  Ilford | FP4 Plus
-00143_000  Lomography | Tiger
-00393_000  Svema | Foto 32
-00127_000  Foma | Ortho 400
-00267_000  Konica | Centuria 200
+00027_000  Kodak | Ektacolor Pro Gold
+00040_000  Fujifilm | Fujicolor 100
+00148_000  Agfa | Isopan ISS
+00156_001  Polaroid | Color SX-70 Film
+00504_000  ORWO | NP22
+00125_000  Ilford | Delta 3200 Professional
+00147_000  Lomography | Babylon
+00403_000  Svema | Foto 64
+00129_000  Foma | Fomapan Classic 100
+00269_000  Konica | KonicaColor VX 100
 00432_000  Gevaert | Gevachrome 30
 00071_000  Rollei | SUPERPAN 200
 00550_000  Lucky | C200
@@ -269,16 +269,16 @@
 00749_000  Jessops | Diamond Everyday
 00438_000  Minox | Minocolor 2
 00813_000  Silberra | P100
-00027_000  Kodak | Ektacolor Pro Gold
-00040_000  Fujifilm | Fujicolor 100
-00148_000  Agfa | Isopan ISS
-00156_001  Polaroid | Color SX-70 Film
-00504_000  ORWO | NP22
-00125_000  Ilford | Delta 3200 Professional
-00147_000  Lomography | Babylon
-00403_000  Svema | Foto 64
-00129_000  Foma | Fomapan Classic 100
-00269_000  Konica | KonicaColor VX 100
+00028_000  Kodak | Tri-X 400
+00044_000  Fujifilm | Fujichrome Velvia
+00152_000  Agfa | AgfaColor XRG 200
+00157_000  Polaroid | Color 600 Film Round Frame
+00530_000  ORWO | OrwoChrome RC100
+00126_000  Ilford | Delta 3200 Professional
+00225_000  Lomography | Lomochrome Color'92
+00405_000  Svema | Foto 32
+00133_000  Foma | Fomapan Classic 100
+00293_000  Konica | Infrared 750nm
 00457_000  Gevaert | Studio Film
 00136_000  Rollei | RPX 400
 00560_000  Lucky | C200
@@ -298,16 +298,16 @@
 00721_000  Klick | Extra Definition Multi Purpose Film
 00828_000  Konica Minolta | VX100 Super
 00797_000  Tasma | FN 64
-00028_000  Kodak | Tri-X 400
-00044_000  Fujifilm | Fujichrome Velvia
-00152_000  Agfa | AgfaColor XRG 200
-00157_000  Polaroid | Color 600 Film Round Frame
-00530_000  ORWO | OrwoChrome RC100
-00126_000  Ilford | Delta 3200 Professional
-00225_000  Lomography | Lomochrome Color'92
-00405_000  Svema | Foto 32
-00133_000  Foma | Fomapan Classic 100
-00293_000  Konica | Infrared 750nm
+00035_000  Kodak | Kodachrome 25
+00053_000  Fujifilm | Fujicolor NPS 160
+00179_000  Agfa | Fine-Grain Plenachrome
+00157_001  Polaroid | Color 600 Film Round Frame
+00531_000  ORWO | DK5
+00140_000  Ilford | HP5 Plus
+00226_000  Lomography | Lomochrome Purple
+00492_000  Svema | FN 64
+00183_000  Foma | Fomapan 200
+00340_000  Konica | Sepia Professional
 00541_000  Gevaert | Superchrom
 00169_000  Rollei | Retro 80S
 00635_000  Lucky | SHD 100
@@ -322,16 +322,16 @@
 00671_000  Reflx Lab | 200T
 00819_000  ADOX | Scala 50
 00642_000  Perutz | CR 100
-00035_000  Kodak | Kodachrome 25
-00053_000  Fujifilm | Fujicolor NPS 160
-00179_000  Agfa | Fine-Grain Plenachrome
-00157_001  Polaroid | Color 600 Film Round Frame
-00531_000  ORWO | DK5
-00140_000  Ilford | HP5 Plus
-00226_000  Lomography | Lomochrome Purple
-00492_000  Svema | FN 64
-00183_000  Foma | Fomapan 200
-00340_000  Konica | Sepia Professional
+00037_000  Kodak | Technical Pan 6415
+00055_000  Fujifilm | Fujichrome Provia 100F
+00179_001  Agfa | Fine-Grain Plenachrome
+00158_000  Polaroid | 87
+00533_000  ORWO | NC 19
+00170_000  Ilford | XP2 Super
+00236_000  Lomography | Lomochrome Metropolis
+00545_000  Svema | Foto 64
+00187_000  Foma | Ortho 400
+00652_000  Konica | VX 100 Super
 00541_001  Gevaert | Superchrom
 00258_000  Rollei | RPX 100
 00636_000  Lucky | SHD 100 New Generation
@@ -344,24 +344,6 @@
 00684_000  Polaroid Originals | Color i-Type Film
 00833_004  Porst | Colorfilm N 21
 00672_000  Reflx Lab | Fortuna
-00037_000  Kodak | Technical Pan 6415
-00055_000  Fujifilm | Fujichrome Provia 100F
-00179_001  Agfa | Fine-Grain Plenachrome
-00158_000  Polaroid | 87
-00533_000  ORWO | NC 19
-00170_000  Ilford | XP2 Super
-00236_000  Lomography | Lomochrome Metropolis
-00545_000  Svema | Foto 64
-00187_000  Foma | Ortho 400
-00652_000  Konica | VX 100 Super
-00626_000  Gevaert | Panchro Super
-00259_000  Rollei | RPX 400
-00641_000  Lucky | Super New 200
-00553_000  Harman | Switch Azure
-00611_000  Impossible Project | Color 600
-00818_000  Mr. Negative | Tattoo Flash
-00689_000  Optik Oldschool | OptiMono 100
-00399_003  Sharan | Color Negative Film
 00041_000  Kodak | Verichrome Pan
 00056_000  Fujifilm | Fujichrome Velvia 100F
 00190_000  Agfa | Agfapan APX 400
@@ -372,11 +354,14 @@
 00545_001  Svema | Foto 64
 00317_000  Foma | Fomapan Classic 100
 00666_000  Konica | Konica Color SR-G 160
-00626_001  Gevaert | Panchro Super
-00400_000  Rollei | RPX 25
-00690_000  Lucky | LuckyColor BR100
-00820_000  Harman | Phoenix 125
-00613_000  Impossible Project | Polaroid Type 100 Chocolate Paul Giambarba Edition
+00626_000  Gevaert | Panchro Super
+00259_000  Rollei | RPX 400
+00641_000  Lucky | Super New 200
+00553_000  Harman | Switch Azure
+00611_000  Impossible Project | Color 600
+00818_000  Mr. Negative | Tattoo Flash
+00689_000  Optik Oldschool | OptiMono 100
+00399_003  Sharan | Color Negative Film
 00042_000  Kodak | Elite Chrome
 00073_000  Fujifilm | 200
 00191_000  Agfa | Agfapan APX 100
@@ -387,10 +372,11 @@
 00545_002  Svema | Foto 64
 00413_000  Foma | Fomapan F17
 00691_000  Konica | SXG 100
-00626_002  Gevaert | Panchro Super
-00508_000  Rollei | Retro 400S
-00704_000  Lucky | C400
-00821_000  Harman | Phoenix 125
+00626_001  Gevaert | Panchro Super
+00400_000  Rollei | RPX 25
+00690_000  Lucky | LuckyColor BR100
+00820_000  Harman | Phoenix 125
+00613_000  Impossible Project | Polaroid Type 100 Chocolate Paul Giambarba Edition
 00043_000  Kodak | Ultra
 00087_000  Fujifilm | Fujicolor Superia Reala
 00198_000  Agfa | Agfapan APX 25
@@ -401,9 +387,10 @@
 00545_003  Svema | Foto 64
 00472_000  Foma | Fomapan 400 Set
 00790_000  Konica | VX 200
-00626_003  Gevaert | Panchro Super
-00559_000  Rollei | Retro 400S
-00791_000  Lucky | C200
+00626_002  Gevaert | Panchro Super
+00508_000  Rollei | Retro 400S
+00704_000  Lucky | C400
+00821_000  Harman | Phoenix 125
 00045_000  Kodak | High Speed Ektachrome
 00116_000  Fujifilm | Fujichrome Sensia 100
 00257_000  Agfa | Vista Plus 200
@@ -414,8 +401,9 @@
 00545_004  Svema | Foto 64
 00515_000  Foma | Fomapan classic 100
 00825_000  Konica | SuperSR 200
-00626_004  Gevaert | Panchro Super
-00731_000  Rollei | Infrared
+00626_003  Gevaert | Panchro Super
+00559_000  Rollei | Retro 400S
+00791_000  Lucky | C200
 00052_000  Kodak | Ektachrome 200
 00117_000  Fujifilm | Fujicolor Professional
 00272_000  Agfa | AgfaColor CT 18
@@ -426,8 +414,8 @@
 00734_000  Svema | Foto 125
 00638_000  Foma | Fomapan Classic 100
 00825_001  Konica | SuperSR 200
-00770_000  Gevaert | Panchromosa
-00814_000  Rollei | RPX 25
+00626_004  Gevaert | Panchro Super
+00731_000  Rollei | Infrared
 00060_000  Kodak | Kodachrome 64
 00118_000  Fujifilm | Neopan SS Rapid
 00283_000  Agfa | Trockenplatten
@@ -438,6 +426,8 @@
 00783_000  Svema | CO 32 D
 00776_000  Foma | Repro
 00825_002  Konica | SuperSR 200
+00770_000  Gevaert | Panchromosa
+00814_000  Rollei | RPX 25
 00064_000  Kodak | Kodacolor-X
 00139_000  Fujifilm | Fujicolor Superia
 00286_000  Agfa | Trockenplatten
