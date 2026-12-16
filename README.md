@@ -20,7 +20,7 @@ Infrared 750nm (`00036_000`).
 | `tools/shoot.sh` | headless Chrome screenshot of `?box=<id>&fold=<0..1>&az=<deg>[&el=<deg>]` into `shots/` (args: `id fold [az] [el]`; `el` may be negative) |
 | `tools/headless.py` | the one way tools run headless Chrome: a lock file allows ONE instance at a time (little RAM), temp profile removed, process group killed afterwards |
 | `releases.json`, `tools/release.py` | releases, dropped and scheduled (newest first); `release.py schedule <box ids...>` (5 per day after the latest), `schedule --list`, `unschedule <date>`, `add <id> <box ids...> [--title T] [--date D]`, `rm <id>`, `list`, `weeks` |
-| `tools/release_media.py` | renders a release's daily unload (pack out of the shipper, opening) into `shots/release_<id>.gif` (+ `.png` still, `_frames.jpg` sheet, `.mp4` if ffmpeg), as at 00:01 LA on its drop date (`--now`) |
+| `tools/release_media.py` | a release's preview still `shots/release_<id>.png` (1200×630, as at 00:01 LA on its drop date); `--og` writes the committed link page `drops/d/<date>/` + card `drops/og/<date>.jpg` (sealed until the drop, by the real clock); `--sheet` a QA frame sheet; `--timeline` the drops page card |
 | `tools/sheet.py` | labelled contact sheet of images (e.g. `shots/sheet_closed.jpg`) |
 | `tools/dieline.py` | shared: annotation loading/validation, scan loading + deskew, background mask, inside-scan transform |
 | `boxes.json` | generated geometry + metadata consumed by the viewer; `drop` = the date of the release a box belongs to |
@@ -46,13 +46,18 @@ tools/shoot.sh 00036_000 1 -145                                   # optional hea
 Nothing is fetched before it is needed. The selected box shows up at once as a wireframe of its panels (right
 shape and fold state) with a shimmer band sweeping across it; its 1024 px texture (`_md`) fleshes the faces out
 along the same sweep, then the full 2560 px texture crossfades in. The inside print is fetched only once the box
-is unfolded (boxes without one get a plain card colour inside). The picker is paginated (48 cards at a time as
-you scroll) and a thumbnail is requested only when its card scrolls into view. With `prefers-reduced-motion`
-the wireframe is static and the faces simply fade in. The URL tracks
+is unfolded, or straight away for boxes with a hang tab (its inside face shows when closed); boxes without one get
+a plain card colour inside. Failed or stalled texture loads (20 s) are retried with backoff, alternating sizes,
+so a box never stays a wireframe. The picker is paginated (48 cards at a time as you scroll) and a thumbnail is
+requested only when its card scrolls into view. With `prefers-reduced-motion` the wireframe is static and the
+faces simply fade in. The URL tracks
 `box`, `fold`, `az`, `el`, so any view can be shared. On narrow screens the controls move to a bottom
 sheet and the box is framed above it. The camera orbits all the way underneath: below ~5° elevation the model
 floats up off the ground (its shadow fades) so you can look at its bottom; `el` may be negative (`el=-60`
-starts lifted). The scene renders on demand, only when something changes (or a box is loading).
+starts lifted). The scene renders on demand, only when something changes (or a box is loading). The camera's
+near/far planes follow the orbit distance, panels that are covered when a box is closed (dust, tuck and glue
+flaps) aren't drawn, and the layer spacing grows with the box, so folded layers don't z-fight (phones included);
+the shadow frustum is fitted to what is on stage and texel-snapped, so shadows stay sharp and still in motion.
 
 `?debug=1` (both pages) shows draw calls, triangles, GPU geometries/textures (`renderer.info.memory`), bytes
 fetched and the JS heap; `?debug=slow` delays every film-box texture by 1.5 s (preview hosts only) to look at
@@ -97,10 +102,18 @@ carton resolution. Carton faces that carry nothing pack-specific (inside faces, 
 edges, tape) are one shared texture per skin and size.
 
 URLs: `drops/` (timeline; `?at=<week>`), `drops/?week=2026-W51[&day=<date>]` (shipment, focused pack),
-`drops/?release=<id>` (pack; a deep link replays its unload from the shipper), `drops/?release=<id>&box=<box id>`,
-`drops/?week=<week>&sealed=<date>`; `t=<0..1>` scrubs a pack's unload + opening deterministically (media frames),
-`az`/`el` set the camera, `ui=0` hides the controls, `debug=1` exposes draw calls and visible meshes per frame
-as `globalThis.__drops`. Relative URLs only, so it works under any subpath.
+`drops/?release=<id>` (pack; a deep link plays its unload from the shipper, or starts opened with
+`prefers-reduced-motion`), `drops/?release=<id>&box=<box id>`, `drops/?week=<week>&sealed=<date>`; `t=<0..1>`
+scrubs a pack's unload + opening deterministically (media frames), `az`/`el` set the camera, `ui=0` hides the
+controls, `debug=1` exposes draw calls and visible meshes per frame as `globalThis.__drops`. Relative URLs only,
+so it works under any subpath.
+
+Sharing a drop: the drop is experienced in the browser, so messages link `drops/d/<date>/`, a small static page
+with Open Graph / Twitter card meta (title, description, a 1200×630 card) that redirects to
+`drops/?release=<id>`. `tools/release_media.py <date> --og` writes it; until the date has dropped (real clock) the
+card is the sealed pack and the text only names the date, so the page can be pushed ahead; re-run after the
+drop for the opened pack and its film boxes. `drops/index.html` carries the page's own card (`drops/og/drops.jpg`,
+closed shippers only).
 
 ### Carton skins and the weekly rotation
 
@@ -121,7 +134,7 @@ python3 tools/release.py schedule 00021_000 00022_000 00093_000 00029_000 00163_
 python3 tools/release.py schedule --list            # calendar: date, skin, dropped/scheduled, boxes; days ahead
 python3 tools/release.py --now 2026-12-16T00:01-08:00 weeks   # weeks -> shipment -> days, as at that time
 python3 tools/release.py which 2026-12-21           # marathon
-python3 tools/release_media.py 2026-12-16           # serves the repo itself; ~10 s per frame with SwiftShader
+python3 tools/release_media.py 2026-12-16 --og      # link page + card (sealed until it drops) + shots/ still; ~1 min
 ```
 
 ## Annotation format (`annotations/<id>.json`)

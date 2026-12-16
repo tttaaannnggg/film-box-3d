@@ -740,8 +740,9 @@ function stageBox() {
 
 const initial = parseUrl();
 apply(initial, { immediate: true });
-if (!params.has('t') && initial.depth === 2) {
-  // a deep link to a pack plays the daily unload: the shipper opens, the pack comes out, forward, and opens
+if (!params.has('t') && initial.depth === 2 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  // a deep link to a pack (the link in the daily message) plays the daily unload: the shipper opens, the pack
+  // comes out, forward, and opens; with reduced motion it simply starts opened
   const p = pack();
   const g = p.group;
   for (const tw of [g.tw, p.out, p.tw, g.shipOn]) tw.set(tw === g.shipOn ? 1 : 0, 0, true);
