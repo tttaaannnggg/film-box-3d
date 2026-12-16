@@ -24,11 +24,12 @@ Infrared 750nm (`00036_000`).
 | `tools/sheet.py` | labelled contact sheet of images (e.g. `shots/sheet_closed.jpg`) |
 | `tools/dieline.py` | shared: annotation loading/validation, scan loading + deskew, background mask, inside-scan transform |
 | `boxes.json` | generated geometry + metadata consumed by the viewer; `drop` = the date of the release a box belongs to |
-| `index.html`, `app.js` | archive viewer (one film box at a time); `vendor/` holds three.js r180 + OrbitControls (MIT) |
+| `index.html`, `app.js`, `archive-view.js` | archive viewer (one film box at a time: its one view, picker, die, fold slider); `vendor/` holds three.js r180 + OrbitControls (MIT) |
 | `viewer.js` | shared by both pages: renderer/scene/orbit with the underneath lift, render on demand, framing, foldable box model with lazy textures (wireframe shimmer while loading), `?debug` overlay |
 | `drop-clock.js` | shared by both pages: drop times (00:00 America/Los_Angeles) and the local-only `?now=` fake clock |
-| `callout.js` | shared by both pages: the floating label of the selected item (anchored in 3D, leader line to a dot on it, placed clear of the screen edges, the item and the controls) |
-| `drops/` | drops page: `drops.js` (browse/inspect), `world.js` (timeline, shipments, packs), `release.js` (procedural cartons, skins), `path.js` (collision-free paths + staggering), `collide.js` (`?debug=collide` check), `schedule.js` + `schedule.json` (weeks) |
+| `router.js` | shared by both pages: views (screen states) and the router (URL <-> view, history, transitions) |
+| `label.js` | shared by both pages: the labeller, floating labels for any item (anchored in 3D, leader line to a dot on it, placed clear of the screen edges, the item and the controls) |
+| `drops/` | drops page: `drops.js` (router + per-frame loop), `views/` (timeline, shipment, pack, box), `scene.js` (tweens, posing, loaders, residency), `ui.js` (controls, input), `world.js` (timeline, shipments, packs), `release.js` (procedural cartons, skins), `path.js` (collision-free paths + staggering), `collide.js` (`?debug=collide` check), `schedule.js` + `schedule.json` (weeks) |
 | `archive_database.csv` | archive metadata (brand, product, format, ISO, expiry, contributor) |
 
 `assets/` holds the processed box textures the viewer loads (committed so GitHub Pages can serve them); `shots/` is gitignored. See the disclaimer below.

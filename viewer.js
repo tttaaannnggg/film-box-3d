@@ -667,3 +667,9 @@ export function closedDims(info) {
   m.dispose();
   return [s.x, s.y, s.z];
 }
+
+// a film box's label (label.js): "Ilford HP5 Plus" / "120 · ISO 400 · exp. 2026-09"
+export const boxLabel = (b) => ({
+  title: `${b.brand} ${b.product}`,
+  subtitle: [b.format, b.iso && `ISO ${b.iso}`, b.expiry && `exp. ${b.expiry}`].filter(Boolean).join(' · '),
+});

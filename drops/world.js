@@ -107,9 +107,9 @@ class PackItem {
 
   // floating label: date (+ name) / skin and box count; sealed: only the date
   get label() {
-    if (this.sealed) return { title: this.dayName, line: 'sealed' };
+    if (this.sealed) return { title: this.dayName, subtitle: 'sealed' };
     const n = this.infos.length;
-    return { title: this.dayName, line: `${this.skinName} · ${n} box${n === 1 ? '' : 'es'}` };
+    return { title: this.dayName, subtitle: `${this.skinName} · ${n} box${n === 1 ? '' : 'es'}` };
   }
 
   // local bounds in the week group (at rest or wherever it currently is)
@@ -237,7 +237,7 @@ class WeekGroup {
     const d = new Date(`${this.week.days[0].date}T00:00:00Z`);
     d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7);
     const n = this.packs.length;
-    return { title: `Week of ${d.getUTCDate()} ${MONTH[d.getUTCMonth()]}`, line: `${n} pack${n === 1 ? '' : 's'}` };
+    return { title: `Week of ${d.getUTCDate()} ${MONTH[d.getUTCMonth()]}`, subtitle: `${n} pack${n === 1 ? '' : 's'}` };
   }
 
   // local bounds of shipper + packs at rest
