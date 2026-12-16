@@ -1,8 +1,9 @@
 // Shipment: a week's master shipper opened, its daily packs taken out into a row in front of it; browse the packs,
 // inspect one to bring it forward and open it.
 import * as THREE from 'three';
-import { LID_MS, stageT } from '../scene.js';
-import { View, navOf } from './view.js';
+import { LID_MS, OFF_MS, stageT } from '../scene.js';
+import { labelLine } from '../../label-style.js';
+import { View, hits, navOf } from './view.js';
 
 // a pack as an item (the shipment's row, or the pack inspected as a whole); its carton is remade when it is
 // sharpened, so object3D follows it
@@ -74,11 +75,26 @@ export class Shipment extends View {
     return this.sc.worldBox(this.week.root, this.week.box());
   }
 
+  // a pack in the row, else the open shipper behind it (packs win)
   pick(raycaster) {
     const g = this.week;
     const hit = raycaster.intersectObjects(g.packs.map((p) => p.root), true)[0];
     const nav = hit && navOf(hit.object);
-    return nav && nav.group === g ? nav.i : null;
+    if (nav && nav.group === g) return this.items()[nav.i];
+    return hits(raycaster, g.shipper.root) ? this.shipperItem() : null;
+  }
+
+  // the open shipper: selecting it puts the packs back and goes back to the timeline (what Back does)
+  shipperItem() {
+    const { sc } = this;
+    const g = this.week;
+    const n = g.packs.length;
+    return {
+      id: `${g.week.id}/shipper`, kind: 'shipper', object3D: g.shipper.root, back: true,
+      anchor: () => sc.worldOf(g.shipper.root, g.shipper.box(true)),
+      label: () => ({ title: g.week.id, subtitle: labelLine(`${n} pack${n === 1 ? '' : 's'}`, 'close') }),
+      activate: () => sc.router.back(),
+    };
   }
 
   // Inspecting a shipment opens its lid and takes all its packs out one by one once the flaps are open; they go back
@@ -90,11 +106,13 @@ export class Shipment extends View {
       const open = to.depth >= 1 && wi === to.w;
       if (t !== null && open) g.tw.set(stageT(t, 0, 0.1), 0, true);
       else g.tw.set(open ? 1 : 0, LID_MS, ctx.still, open ? 0 : g.outMs + 100);
+      // a shipper coming back on stage (packs still in it ride along) is home before any pack comes out
+      const home = to.depth <= 1 && (g.shipOn.value < 1 || g.shipOn.to < 1) ? OFF_MS : 0;
       for (const p of g.packs) {
         const on = to.depth >= 2 && p === to.pack;
         const outTo = open ? (to.replay && !on ? p.out.to : 1) : 0;
         if (t !== null && on) p.out.set(stageT(t, 0.1, 0.28), 0, true);
-        else if (p.out.to !== outTo || ctx.immediate) p.out.set(outTo, p.outMs, ctx.still, outTo ? LID_MS + p.outStart : g.outMs - p.outStart - p.outMs);
+        else if (p.out.to !== outTo || ctx.immediate) p.out.set(outTo, p.outMs, ctx.still, outTo ? home + LID_MS + p.outStart : g.outMs - p.outStart - p.outMs);
       }
     });
   }

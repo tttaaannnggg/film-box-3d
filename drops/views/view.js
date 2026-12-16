@@ -77,6 +77,15 @@ export function onStage(tw, on, ctx, delay = 0) {
   return !on;
 }
 
+// does the ray meet a visible mesh of `root` (not under any of the `skip` objects)?
+export function hits(raycaster, root, skip = []) {
+  const visible = (o) => {
+    for (; o; o = o.parent) if (!o.visible || skip.includes(o)) return false;
+    return true;
+  };
+  return raycaster.intersectObject(root, true).some((h) => h.object.isMesh && visible(h.object));
+}
+
 // things that have left the stage can't be picked; the nav object of what was hit
 export function navOf(o) {
   for (let q = o; q; q = q.parent) if (!q.visible) return null;

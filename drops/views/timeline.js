@@ -47,7 +47,7 @@ export class Timeline extends View {
     const weeks = this.sc.weeks;
     const hit = raycaster.intersectObjects(weeks.map((g) => g.root), true)[0];
     const nav = hit && navOf(hit.object);
-    return nav ? weeks.indexOf(nav.group ?? nav) : null;
+    return nav ? this.items()[weeks.indexOf(nav.group ?? nav)] : null;
   }
 
   // the other weeks glide away along the lane when a shipment is inspected

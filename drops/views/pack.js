@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { boxLabel } from '../../viewer.js';
 import { PACK_SECONDS, smooth, stageT } from '../scene.js';
-import { View, clamp, onStage } from './view.js';
+import { labelLine } from '../../label-style.js';
+import { View, clamp, hits, onStage } from './view.js';
 import { packItem } from './shipment.js';
 
 // how far a pack opens when it is inspected (sealed ones are only brought forward)
@@ -58,8 +59,11 @@ export class Pack extends View {
     const p = this.pack;
     return p.sealed ? [] : p.obj.slots.map((s, i) => filmBoxItem(this, p, i));
   }
+  // the whole display: an opened pack is its carton (selecting it packs up, like tapping the carton); a sealed one
+  // only the pack
   focused() {
-    return this.b < 0 ? packItem(this, this.pack, -1) : super.focused();
+    if (this.b >= 0) return super.focused();
+    return this.pack.sealed ? packItem(this, this.pack, -1) : this.cartonItem();
   }
 
   title() {
@@ -103,11 +107,30 @@ export class Pack extends View {
     return this.framing(-1);
   }
 
+  // a film box out in the rows, else (pack level, opened) the carton behind them (film boxes win)
   pick(raycaster) {
     const p = this.pack;
     if (p.sealed || !p.obj.pick) return null;
     const i = p.obj.pick(raycaster);
-    return i >= 0 ? i : null;
+    if (i >= 0) return this.items()[i];
+    const holders = p.obj.slots.map((s) => s.holder);
+    return this.depth === 2 && hits(raycaster, p.root, holders) ? this.cartonItem() : null;
+  }
+
+  // the opened carton: selecting it packs the film boxes back up and goes back to the shipment (what Back does)
+  cartonItem() {
+    const { sc } = this;
+    const p = this.pack;
+    const carton = () => p.obj.carton ?? p.obj;
+    return {
+      id: `${p.day.date}/carton`, kind: 'carton', back: true,
+      get object3D() {
+        return p.root;
+      },
+      anchor: () => sc.worldOf(p.root, carton().box(carton().t > 0.1)),
+      label: () => ({ title: p.day.date, subtitle: labelLine(`${p.day.skin} pack`, 'close') }),
+      activate: () => sc.router.back(),
+    };
   }
 
   // the open slider: drag the opening, Play closes / reopens it

@@ -106,7 +106,7 @@ const router = createRouter({
   hooks: {
     transition(from, to, ctx) {
       ctx.still = ctx.immediate || REDUCED.matches; // reduced motion: things are put in place at once (the camera glides)
-      labels.hide();
+      labels.hideAll();
       sc.view = to;
       steer.scrub = null;
       steer.free = false;
@@ -122,7 +122,6 @@ const router = createRouter({
   },
 });
 sc.router = router;
-const ui = createUi({ stage, router, steer });
 
 // ---------- floating label on the focused item ----------
 // Shown once the camera has settled on the item and nothing moves; hidden at once when the view changes, a tween
@@ -132,6 +131,7 @@ const labels = createLabeller({
   avoid: ['hud', 'prev', 'next', 'archive'].map((id) => document.getElementById(id)),
 });
 stage.onRender(() => labels.update());
+const ui = createUi({ stage, router, steer, labels });
 let labelKey = '';
 function syncLabel(moving, settled) {
   const view = router.view;

@@ -96,7 +96,10 @@ out one by one and settle spaced out in a row in front of it — the row you bro
 timeline → a shipment's packs → a pack's film boxes → a film box (brought out of its row, with a fold slider,
 credit and "open in archive" `../?box=<id>`). Back (Esc, ↑, browser back) reverses it exactly: contents go back
 into their slots, flaps close. You can orbit/zoom at every level, also from underneath. Sealed packs can be
-inspected but don't open.
+inspected but don't open. Tapping the opened pack's carton (or its label) packs it up: the film boxes go back in
+and it returns to the shipment, exactly like Back; the same for the opened shipper (back to the timeline). Film
+boxes and packs in front of them win the tap; on desktop the pointer shows what can be tapped, and hovering an
+open container labels it (`TE PACK · CLOSE`).
 An opened pack's film boxes are arranged by size so that every one stays in sight and easy to tap (`rowLayout` in
 `drops/release.js`): by standing height, the tallest in the back row and the smallest in front (rows of at most 7);
 within a row the tallest stand in the middle with the others outwards, and shorter boxes stand a little further

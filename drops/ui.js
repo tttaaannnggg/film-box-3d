@@ -17,7 +17,7 @@ function credit(b) {
   return d;
 }
 
-export function createUi({ stage, router, steer }) {
+export function createUi({ stage, router, steer, labels }) {
   const ui = Object.fromEntries(['hud', 'up', 'title', 'credit', 'ctl', 'play', 'slider', 'prev', 'next', 'archive'].map((id) => [id, document.getElementById(id)]));
   const view = () => router.view;
   const go = (v) => router.go(v);
@@ -84,22 +84,41 @@ export function createUi({ stage, router, steer }) {
     }, 180);
   }, { capture: true, passive: false });
 
-  // tap / click: select what was hit (the focused item is inspected, another item of the row gets the focus);
-  // a quick horizontal flick (touch) moves along the row
+  // tap / click: select what was hit (the focused item is inspected, another item of the row gets the focus, an
+  // open container packs up and goes back); a quick horizontal flick (touch) moves along the row
   const raycaster = new THREE.Raycaster();
   let down = null;
   const canvas = stage.renderer.domElement;
+  const pickAt = (e) => {
+    const r = canvas.getBoundingClientRect();
+    raycaster.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), stage.camera);
+    return view().pick(raycaster);
+  };
   canvas.addEventListener('pointerdown', (e) => (down = { x: e.clientX, y: e.clientY, t: performance.now() }));
   canvas.addEventListener('pointerup', (e) => {
     if (!down) return;
     const dx = e.clientX - down.x, dy = e.clientY - down.y, dt = performance.now() - down.t;
     if (e.pointerType === 'touch' && dt < 350 && Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) return go(view().move(dx < 0 ? 1 : -1));
     if (Math.hypot(dx, dy) > 6) return;
-    const r = canvas.getBoundingClientRect();
-    raycaster.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), stage.camera);
-    const v = view();
-    const hit = v.pick(raycaster);
-    if (hit !== null) go(v.onSelect(v.items()[hit]));
+    labels.hide('hover');
+    pickAt(e)?.activate?.();
+  });
+  // hover (mouse): a pointer over what can be selected; an open container shows what selecting it does
+  let hovered = null;
+  canvas.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse' || e.buttons) return;
+    const item = pickAt(e);
+    canvas.style.cursor = item?.activate ? 'pointer' : '';
+    const back = item?.back && item.id !== view().focused()?.id ? item : null; // the focused one is labelled already
+    if (back?.id === hovered && (!back || labels.shown('hover'))) return;
+    hovered = back?.id ?? null;
+    if (back) labels.show(back, { id: 'hover' });
+    else labels.hide('hover');
+  });
+  canvas.addEventListener('pointerleave', () => {
+    hovered = null;
+    canvas.style.cursor = '';
+    labels.hide('hover');
   });
 
   return { ui, update, syncSlider };

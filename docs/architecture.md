@@ -58,6 +58,9 @@ somewhere, so a transition sets the tweens of **every** level for the new view. 
 film boxes, `Box.enter` brings the box out (`sc.held`, `sc.fold`) with full textures, `Box.exit` drops the fold
 slider's entry. Drops views also provide `index`, `focusAt(i)`, `move(d)`, `inspect()`, `title()`, `pick(raycaster)`,
 `stageBox()` (what the shadows cover), `control()` (slider + Play, or null), `camera` (az, el, fog, margin).
+`pick(raycaster)` returns the item under the pointer (a tap calls its `activate`): the row's items first, then the
+open container behind them (`Shipment.shipperItem()`, `Pack.cartonItem()`: `back: true`, activating it is
+`router.back()`, so the contents go back in; an opened pack's whole display is focused as its carton).
 
 ## Router
 
