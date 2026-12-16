@@ -1,12 +1,11 @@
 // The one look of every label: the ground labels printed on the drops lane (canvas textures) and the floating labels
-// (label.js, HTML). No panel: dark-grey text on whatever is behind it (floating labels get a paper-coloured halo),
-// a bold title with tight tracking, a small uppercase subtitle with wide tracking in a lighter grey, a thin grey rule.
+// (label.js, HTML). Plain text, no panel, no halo: a bold dark-grey title with tight tracking, a small uppercase
+// subtitle with wide tracking in a lighter grey, a thin grey rule (floating labels stay legible by where they sit).
 // Text is terse: IDs, dates, counts joined by " · " (labelLine).
 
 export const LABEL_STYLE = {
   font: 'system-ui, sans-serif',
   ink: '40, 36, 30',        // rgb of the text and the rule
-  paper: '232, 230, 225',   // rgb of the scene background (the halo)
   title: { weight: 600, alpha: 0.86, tracking: -0.01 },          // tracking in em
   subtitle: { weight: 500, alpha: 0.62, tracking: 0.08, scale: 0.54 }, // scale: size relative to the title
   rule: { alpha: 0.75 },
@@ -26,8 +25,6 @@ export function labelCssVars({ title = 15, subtitle = 10.5 } = {}) {
     `--lbl-title-weight:${S.title.weight}`, `--lbl-sub-weight:${S.subtitle.weight}`,
     `--lbl-title-color:${ink(S.title.alpha)}`, `--lbl-sub-color:${ink(S.subtitle.alpha)}`, `--lbl-rule:${ink(S.rule.alpha)}`,
     `--lbl-title-track:${S.title.tracking}em`, `--lbl-sub-track:${S.subtitle.tracking}em`,
-    `--lbl-halo:0 0 2px rgba(${S.paper}, 0.6), 0 0 6px rgba(${S.paper}, 0.45)`,
-    `--lbl-stroke:rgba(${S.paper}, 0.8)`,
   ].join(';');
 }
 

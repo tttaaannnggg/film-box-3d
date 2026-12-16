@@ -97,11 +97,14 @@ Objects can be rebuilt under an item (a pack's carton is remade when it is sharp
 `label.js` renders whatever an item's `label()` returns; it knows nothing about packs or boxes. Its look comes from
 `label-style.js` (`LABEL_STYLE`, `labelCssVars()`), which the ground labels on the drops lane are drawn with too
 (`drawLabel()` on a canvas), so the two can't drift; label text is terse and uppercase, parts joined by " · "
-(`labelLine()`).
+(`labelLine()`). Labels are plain text (no panel, no halo); they stay legible by placement: over empty background,
+clear of the item, of `obstacles` (world boxes of everything else on stage; drops: `scene.obstacles`) and of the
+`avoid` elements, falling back to the clear spot nearest the item.
 
 ```js
 const labels = createLabeller({
   camera, canvas, requestRender,  // canvas: the renderer's canvas; requestRender: stage.invalidate
+  obstacles: () => [Box3],        // the other things on stage, world space: labels keep off them
   avoid: [elements],              // safe areas (bottom bar, buttons): labels keep clear of them
   margin, gap, offset,            // px: viewport edges / item / dot to the tag's near end
   placement: 'auto',              // 'auto' (above, flips below / beside) | 'above' | 'below'

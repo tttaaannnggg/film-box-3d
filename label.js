@@ -4,28 +4,28 @@
 // A label is a small HTML tag next to the item, with a leader line: an underline along the tag's edge facing the
 // item and, from the end of it nearest the item, a connector to a dot on the item. For a Box3 anchor the dot sits
 // where a vertical line through the box's centre meets the top (bottom when the tag is below) of object3D's visible
-// meshes (the box's top centre if it misses); a Vector3 anchor is the dot itself. The tag goes above, below or beside
-// the item, whichever stays on screen and covers neither the item nor the `avoid` elements (a bottom bar ...), and
-// keeps its side while that still fits (no flicker while orbiting). Positions are updated by update(), called right
-// after each render (render on demand: no frames of its own). A label fades + rises in, hides at once or fades out.
-// Several labels can be up at once (show(item, { id })), e.g. a pinned one and a hover one.
+// meshes (the box's top centre if it misses); a Vector3 anchor is the dot itself. Labels are plain text (no panel,
+// no halo): they stay legible by sitting over empty background. The tag goes above, below or beside the item,
+// wherever it stays on screen and covers neither the item, the other things on stage (`obstacles`) nor the `avoid`
+// elements (a bottom bar ...), else on the clear spot nearest the item; it keeps its place while that still fits
+// (no flicker while orbiting). Positions are updated by update(), called right after each render (render on demand:
+// no frames of its own). A label fades + rises in, hides at once or fades out. Several labels can be up at once
+// (show(item, { id })), e.g. a pinned one and a hover one.
 import * as THREE from 'three';
 import { LABEL_STYLE, ink, labelCssVars } from './label-style.js';
 
-const SIDES = { auto: ['ne', 'nw', 'se', 'sw', 'e', 'w'], above: ['ne', 'nw'], below: ['se', 'sw'] };
+const SIDES = { auto: ['ne', 'nw', 'ne+', 'nw+', 'se', 'sw', 'e', 'w'], above: ['ne', 'nw', 'ne+', 'nw+'], below: ['se', 'sw'] };
 
 const CSS = `
 .flabel { position: fixed; inset: 0; pointer-events: none; z-index: 1; opacity: 0; transform: translateY(var(--flabel-rise)); visibility: hidden; }
 .flabel.on { opacity: 1; transform: none; visibility: visible; transition: opacity var(--flabel-in) ease-out, transform var(--flabel-in) ease-out; }
 .flabel.fade { visibility: visible; transition: opacity var(--flabel-out) ease-in, transform var(--flabel-out) ease-in; }
 .flabel.off { visibility: hidden !important; }
-.flabel svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: var(--lbl-line-halo); }
+.flabel svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .flabel path { fill: none; stroke: var(--flabel-line); stroke-width: var(--flabel-width); }
 .flabel circle { fill: var(--flabel-line); }
 .flabel .tag { position: absolute; left: 0; top: 0; box-sizing: border-box; max-width: min(300px, calc(100vw - 20px));
-  padding: 1px 2px 4px; font-family: var(--lbl-font); white-space: nowrap; text-shadow: var(--lbl-halo);
-  -webkit-text-stroke: 3px var(--lbl-stroke); paint-order: stroke fill; }
-.flabel .tag span { -webkit-text-stroke-width: 2.5px; }
+  padding: 1px 2px 4px; font-family: var(--lbl-font); white-space: nowrap; }
 .flabel .tag b, .flabel .tag span { display: block; overflow: hidden; text-overflow: ellipsis; }
 .flabel .tag b { font-size: var(--lbl-title-size); line-height: 1.2; font-weight: var(--lbl-title-weight); letter-spacing: var(--lbl-title-track); color: var(--lbl-title-color); }
 .flabel .tag span { font-size: var(--lbl-sub-size); line-height: 1.35; font-weight: var(--lbl-sub-weight); letter-spacing: var(--lbl-sub-track); color: var(--lbl-sub-color); }
@@ -35,15 +35,16 @@ const CSS = `
 let styled = false;
 
 // container: where the labels go (fixed over the viewport); canvas: the renderer's canvas (its size maps the
-// projection to px); requestRender: ask for a frame (render on demand); avoid: elements to keep clear of (hidden /
-// zero-size ones are skipped); margin: px from the viewport edges and those elements; gap: px between tag and item;
-// offset: px from the dot to the tag's near end; placement: 'auto' | 'above' | 'below'; text: { title, subtitle }
-// px sizes; line: { color, width, dot radius }; fade: { in, out } ms and rise px; reducedMotion: a MediaQueryList
-// (no rise while it matches). The look (typography, halo, rule colour) is label-style.js, shared with the ground
-// labels.
+// projection to px); requestRender: ask for a frame (render on demand); obstacles: () => world Box3s of the other
+// things on stage (labels keep off them); avoid: elements to keep clear of (hidden / zero-size ones are skipped);
+// margin: px from the viewport edges and those elements; gap: px between tag and item; offset: px from the dot to
+// the tag's near end; placement: 'auto' | 'above' | 'below'; text: { title, subtitle } px sizes; line: { color,
+// width, dot radius }; fade: { in, out } ms and rise px; reducedMotion: a MediaQueryList (no rise while it
+// matches). The look (typography, rule colour) is label-style.js, shared with the ground labels.
 export function createLabeller({
-  container = document.body, camera, canvas, requestRender = () => {}, avoid = [], margin = 10, gap = 10, offset = 16,
-  placement = 'auto', text = {}, line = {}, fade = {}, reducedMotion = matchMedia('(prefers-reduced-motion: reduce)'),
+  container = document.body, camera, canvas, requestRender = () => {}, obstacles = () => [], avoid = [], margin = 10,
+  gap = 10, offset = 16, placement = 'auto', text = {}, line = {}, fade = {},
+  reducedMotion = matchMedia('(prefers-reduced-motion: reduce)'),
 } = {}) {
   if (!styled) {
     const style = document.createElement('style');
@@ -52,7 +53,7 @@ export function createLabeller({
     styled = true;
   }
   const { color = ink(LABEL_STYLE.rule.alpha), width = 1, dot = 2 } = line;
-  const vars = `${labelCssVars(text)};--lbl-line-halo:drop-shadow(0 0 0.75px rgba(${LABEL_STYLE.paper}, 0.95)) drop-shadow(0 0 1px rgba(${LABEL_STYLE.paper}, 0.7))`;
+  const vars = labelCssVars(text);
   const { in: fadeIn = 150, out: fadeOut = 400, rise = 4 } = fade;
   const sides = SIDES[placement] ?? SIDES.auto;
   const labels = new Map(); // id -> label
@@ -104,6 +105,26 @@ export function createLabeller({
     for (const L of labels.values()) if (L.on) measure(L);
   });
 
+  // screen rect of a world box; null if any of it is behind the camera
+  function rectOf(b) {
+    const r = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
+    for (let i = 0; i < 8; i++) {
+      const p = screen(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z);
+      if (!p) return null;
+      r.l = Math.min(r.l, p.x);
+      r.r = Math.max(r.r, p.x);
+      r.t = Math.min(r.t, p.y);
+      r.b = Math.max(r.b, p.y);
+    }
+    return r;
+  }
+
+  // Where the tag goes: over empty background if at all possible (plain text, no panel: legible by where it sits).
+  // Candidates: above (its near end next to the dot), below, beside the item; above again, lifted clear of the
+  // things standing behind it. Each is scored for being pushed back on screen, covering the item, covering other
+  // things on stage (obstacles), covering the avoided elements, its distance from the item and the order of
+  // preference; the last choice is kept while it still fits. If every candidate covers something, the clear spot
+  // nearest the item wins (searched on a grid).
   function place(L) {
     const { root, item } = L;
     if (!item || (!L.on && performance.now() > L.fadeEnd)) return;
@@ -112,15 +133,8 @@ export function createLabeller({
     const point = a0.isVector3;
     if (point) box.setFromCenterAndSize(a0, v.set(0, 0, 0));
     else box.copy(a0);
-    const o = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
-    for (let i = 0; i < 8; i++) {
-      const p = screen(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z);
-      if (!p) return root.classList.add('off');
-      o.l = Math.min(o.l, p.x);
-      o.r = Math.max(o.r, p.x);
-      o.t = Math.min(o.t, p.y);
-      o.b = Math.max(o.b, p.y);
-    }
+    const o = rectOf(box);
+    if (!o) return root.classList.add('off');
     const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2;
     const obj = point ? null : item.object3D;
     const top = screen(cx, surface(obj, cx, box.max.y, cz, -1), cz);
@@ -128,30 +142,57 @@ export function createLabeller({
     if (!top || !bottom) return root.classList.add('off');
     const W = canvas.clientWidth, H = canvas.clientHeight;
     const { w, h } = L.size;
-    // candidate placements: above (the tag's near end next to the dot), below, beside; clamped to the screen
+    const things = [];
+    for (const b of obstacles()) {
+      const r = rectOf(b);
+      if (r && r.r > 0 && r.l < W && r.b > 0 && r.t < H) things.push(r);
+    }
+    const fit = (x, y) => {
+      const X = Math.min(W - margin - w, Math.max(margin, x));
+      const Y = Math.min(H - margin - h, Math.max(margin, y));
+      return { X, Y, r: { l: Math.round(X), t: Math.round(Y), r: Math.round(X) + w, b: Math.round(Y) + h } };
+    };
+    // covered area, in tag areas: the item, other things, the avoided elements (with the margin around them)
+    const covers = (r) => {
+      let item = overlap(r, o), other = 0, ui = 0;
+      for (const q of things) other += overlap(r, q);
+      const pad = { l: r.l - margin, t: r.t - margin, r: r.r + margin, b: r.b + margin };
+      for (const u of L.blocked) ui += overlap(pad, { l: u.left, t: u.top, r: u.right, b: u.bottom });
+      return { item: item / (w * h), other: Math.max(0, other - item) / (w * h), ui: ui / (w * h) };
+    };
+    // above, lifted until it clears whatever stands behind it (up to the screen's top)
+    const lifted = (x) => {
+      let y = Math.min(top.y, o.t) - gap - h;
+      for (let n = 0; n < 8; n++) {
+        const r = { l: x, t: y, r: x + w, b: y + h };
+        const hit = things.find((q) => overlap(r, q) > 0);
+        if (!hit) break;
+        y = hit.t - gap - h;
+      }
+      return y;
+    };
     const candidate = (s) => {
       let x, y;
       const a = s[0] === 's' ? bottom : top;
-      if (s === 'ne' || s === 'se') x = a.x + offset;
-      else if (s === 'nw' || s === 'sw') x = a.x - offset - w;
+      if (s.startsWith('ne') || s === 'se') x = a.x + offset;
+      else if (s.startsWith('nw') || s === 'sw') x = a.x - offset - w;
       else x = s === 'e' ? o.r + gap : o.l - gap - w;
-      if (s[0] === 'n') y = Math.min(a.y, o.t) - gap - h;
+      if (s === 'ne+' || s === 'nw+') y = lifted(x);
+      else if (s[0] === 'n') y = Math.min(a.y, o.t) - gap - h;
       else if (s[0] === 's') y = Math.max(a.y, o.b) + gap;
       else y = a.y - h - gap;
-      const X = Math.min(W - margin - w, Math.max(margin, x));
-      const Y = Math.min(H - margin - h, Math.max(margin, y));
-      const r = { l: Math.round(X), t: Math.round(Y), r: Math.round(X) + w, b: Math.round(Y) + h };
-      // pushed back on screen, covering the item or the avoided elements; order of preference; the last side is kept
-      let cost = Math.hypot(X - x, Y - y) / 40 + 4 * overlap(r, o) / (w * h) + sides.indexOf(s) * 0.01;
-      const pad = { l: r.l - margin, t: r.t - margin, r: r.r + margin, b: r.b + margin };
-      for (const u of L.blocked) cost += 8 * overlap(pad, { l: u.left, t: u.top, r: u.right, b: u.bottom }) / (w * h);
-      return { s, r, a, cost: cost - (s === L.side ? 0.1 : 0) };
+      const { X, Y, r } = fit(x, y);
+      const c = covers(r);
+      const far = Math.hypot((r.l + r.r) / 2 - a.x, (r.t + r.b) / 2 - a.y) / 400;
+      const cost = Math.hypot(X - x, Y - y) / 40 + 4 * c.item + 3 * c.other + 8 * c.ui + far + sides.indexOf(s) * 0.01;
+      return { s, r, a, clear: c.item + c.other + c.ui === 0, cost: cost - (s === L.side ? 0.1 : 0) };
     };
     let best = null;
     for (const s of sides) {
       const c = candidate(s);
       if (!best || c.cost < best.cost) best = c;
     }
+    if (!best.clear) best = clearSpot(L, { top, bottom, covers, fit }) ?? best;
     L.side = best.s;
     const { r, a } = best;
     L.tag.style.transform = `translate(${r.l}px, ${r.t}px)`;
@@ -163,6 +204,34 @@ export function createLabeller({
     L.dot.setAttribute('cx', a.x.toFixed(1));
     L.dot.setAttribute('cy', a.y.toFixed(1));
     root.classList.remove('off');
+  }
+
+  // the clear spot nearest the item (a grid over the screen); the last one is kept (relative to the dot) while it
+  // stays clear, so the tag doesn't hop around while orbiting. null if nothing is clear.
+  function clearSpot(L, { top, bottom, covers, fit }) {
+    const { w, h } = L.size;
+    const W = canvas.clientWidth, H = canvas.clientHeight;
+    const at = (x, y) => {
+      const { r } = fit(x, y);
+      const c = covers(r);
+      if (c.item + c.other + c.ui > 0) return null;
+      const a = (r.t + r.b) / 2 < top.y ? top : bottom;
+      return { s: 'grid', r, a, clear: true, d: Math.hypot(Math.max(r.l - a.x, 0, a.x - r.r), Math.max(r.t - a.y, 0, a.y - r.b)) };
+    };
+    if (L.side === 'grid' && L.grid) {
+      const kept = at(top.x + L.grid.dx, top.y + L.grid.dy);
+      if (kept) return kept;
+    }
+    let best = null;
+    const step = 12;
+    for (let y = margin; y <= H - margin - h; y += step) {
+      for (let x = margin; x <= W - margin - w; x += step) {
+        const c = at(x, y);
+        if (c && (!best || c.d < best.d)) best = c;
+      }
+    }
+    if (best) L.grid = { dx: best.r.l - top.x, dy: best.r.t - top.y };
+    return best;
   }
 
   return {

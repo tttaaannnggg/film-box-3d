@@ -128,7 +128,7 @@ const ui = createUi({ stage, router, steer });
 // Shown once the camera has settled on the item and nothing moves; hidden at once when the view changes, a tween
 // starts or the row is scrolled. Tap / click on it = selecting the item.
 const labels = createLabeller({
-  camera, canvas: stage.renderer.domElement, requestRender: stage.invalidate,
+  camera, canvas: stage.renderer.domElement, requestRender: stage.invalidate, obstacles: sc.obstacles,
   avoid: ['hud', 'prev', 'next', 'archive'].map((id) => document.getElementById(id)),
 });
 stage.onRender(() => labels.update());

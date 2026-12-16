@@ -112,12 +112,13 @@ from it (packs still in the shipper ride along with it). An inspected film box c
 in front of the display once the boxes in front of it have slid aside, and goes back refolded first; browsing
 at that level slides the boxes along the lane. With `prefers-reduced-motion` things move into place at once.
 A floating label points at the focused item once the camera has settled on it, in the look of the week labels
-printed on the lane (no panel: bold title, small uppercase subtitle, thin grey rule; a paper-coloured halo keeps it
-legible over dark boxes): shipment `2026-W51` / `15–20 DEC · 6 PACKS`; pack `2026-12-16` / `TE PACK · 5 BOXES`
-(sealed: `SEALED`, nothing about its contents); film box `KODAK GOLD 200` / `35MM · ISO 200 · EXP 2013-10` (the
-archive's label too). A leader line runs from its underline to a dot on the item; it stays on screen and clear of
-the item and the controls, hides as soon as anything moves or the selection changes, follows the item while you
-orbit, and a tap on it does what tapping the item does.
+printed on the lane (plain text, no panel or halo: bold title, small uppercase subtitle, thin grey rule): shipment
+`2026-W51` / `15–20 DEC · 6 PACKS`; pack `2026-12-16` / `TE PACK · 5 BOXES` (sealed: `SEALED`, nothing about its
+contents); film box `KODAK GOLD 200` / `35MM · ISO 200 · EXP 2013-10` (the archive's label too). It stays legible
+by where it sits: over empty background, clear of the item, the other things on stage and the controls (above,
+lifted above what stands behind, below or beside; else the clear spot nearest the item). A leader line runs from
+its underline to a dot on the item; it hides as soon as anything moves or the selection changes, follows the item
+while you orbit, and a tap on it does what tapping the item does.
 The focused level gets the whole stage: when you inspect, the other weeks / the shipper and sibling packs /
 sibling film boxes glide out of frame and stop rendering (no draw calls, shadows or picking) until you step back.
 Loading follows the stage: the timeline and shipments fetch no film-box assets (cartons are procedural); a pack

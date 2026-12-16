@@ -185,6 +185,27 @@ export function createScene({ stage, world, collide = null }) {
   // lifted-local bounds of things, for framing
   sc.worldBox = (o, local) => sc.worldOf(o, local).translate(tmpV.set(0, -lifted.position.y, 0));
 
+  // world boxes of everything on stage (floating labels keep off them): shippers, cartons, film boxes out of them
+  const centred = new THREE.Box3();
+  sc.obstacles = () => {
+    const out = [];
+    for (const g of weeks) {
+      if (!shown(g.root)) continue;
+      if (shown(g.shipper.root)) out.push(sc.worldOf(g.shipper.root, g.shipper.box(g.tw.value > 0)));
+      for (const p of g.packs) {
+        if (!shown(p.root)) continue;
+        const carton = p.obj.carton ?? p.obj;
+        if (p.cartonOn.value === 1) out.push(sc.worldOf(p.root, carton.box(carton.t > 0.1)));
+        for (const s of p.obj.slots ?? []) {
+          if (s.k === 0 || !shown(s.holder)) continue; // still in the carton
+          if (s.model && !s.model.closed) out.push(s.model.bounds());
+          else out.push(sc.worldOf(s.holder, centred.setFromCenterAndSize(tmpV.set(0, 0, 0), new THREE.Vector3(...s.dims))));
+        }
+      }
+    }
+    return out;
+  };
+
   // ---------- per frame ----------
   function placePack(p) {
     const s = p.tw.value;
