@@ -1,9 +1,9 @@
 // Archive page: one film box at a time (its view: archive-view.js), picker, die, fold slider + Play, orbit (incl.
 // underneath), floating label. The router keeps the URL on the box shown, its fold and the camera.
-import { clamp01, createStage } from './viewer.js';
+import { boxName, clamp01, createStage, foldLabel } from './viewer.js';
 import { createLabeller } from './label.js';
 import { createRouter } from './router.js';
-import { dropped } from './drop-clock.js';
+import { dropped, preview } from './drop-clock.js';
 import { ArchiveView } from './archive-view.js';
 
 const PLAY_SECONDS = 4.5;
@@ -27,8 +27,9 @@ const ui = {
 const stage = createStage({ reserveBottom: () => (matchMedia('(max-width: 600px)').matches ? ui.bar.offsetHeight + 16 : 0) });
 const { controls } = stage;
 
-// only boxes whose drop has passed: boxes.json also lists scheduled ones (their thumbs/textures are never requested)
-const boxes = (await (await fetch('boxes.json')).json()).boxes.filter((b) => dropped(b.drop));
+// only boxes whose drop has passed: boxes.json also lists scheduled ones (their thumbs/textures are never requested);
+// ?preview=1 on a preview host adds the ones not in any release yet
+const boxes = (await (await fetch('boxes.json')).json()).boxes.filter((b) => dropped(b.drop) || (preview && !b.drop));
 const current = () => router.view?.info;
 
 // A random dropped box, never the one shown last (on a bare landing: the one shown last time, if remembered). The
@@ -52,7 +53,7 @@ function resolve(loc) {
 
 let anim = null; // Play: { from, to, start }
 const router = createRouter({
-  resolve, key: 'archive',
+  resolve, key: 'archive', keep: ['preview'],
   hooks: {
     transition(from, to) {
       anim = null;
@@ -99,11 +100,13 @@ stage.renderer.domElement.addEventListener('pointerup', (e) => {
 });
 
 const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text });
-const title = (b) => `${b.brand} ${b.product}`;
+const title = boxName;
+const foldText = document.querySelector('label[for="fold"]');
 
 function setInfo(b) {
   ui.pick.querySelector('img').src = b.thumb;
   ui.pick.querySelector('span').textContent = title(b);
+  foldText.textContent = foldLabel(b); // a tin's slider takes its lid off
   const link = el('a', '', 'source scan');
   link.href = b.source;
   link.target = '_blank';

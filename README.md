@@ -6,27 +6,30 @@ hung on a hinge pivot; folding = rotating pivots. A slider / Play button animate
 (strip wrap + glue flap, then dust flaps, tuck flaps, end caps).
 
 Boxes: the first 20 `film_box_outside` items of the archive (indices 0–20; there is no index 3) plus Konica
-Infrared 750nm (`00036_000`).
+Infrared 750nm (`00036_000`), and the daily batches since. Besides folded cartons there is a second model type,
+**round** (`"model": "round"`): bulk-film tins and 35 mm canister caps photographed top-down as a circle (see
+[Round items](#round-items-tins-and-canister-caps)).
 
 ## Layout
 
 | Path | What |
 | --- | --- |
 | `annotations/<id>.json` | panel tree per box (scan px), see below |
-| `tools/prep.py` | scan → `assets/<id>.webp` (RGBA, background removed, 2560 px), `assets/<id>_md.webp` (1024 px), `assets/<id>_thumb.webp`, `assets/<id>_in.webp` + `_in_md.webp` (inside print, if registered), `boxes.json` |
+| `tools/prep.py` | scan → `assets/<id>.webp` (RGBA, background removed, 2560 px), `assets/<id>_md.webp` (1024 px), `assets/<id>_thumb.webp`, `assets/<id>_in.webp` + `_in_md.webp` (inside print, if registered), `boxes.json`; round items via `tools/round_model.py` |
+| `tools/round_model.py` | round items: finds the lid outline (ellipse) → draft `annotations/<id>.json` + check image `shots/round_<id>.jpg`; prep's rectified lid texture and boxes.json entry |
 | `tools/inside.py` | registers the archive's `film_box_inside` scan to the outside scan → `"inside"` in the annotation + check overlay `shots/inside_<id>.jpg` |
 | `tools/detect.py` | proposes a draft panel tree from the scan (deskew, strip + fold lines, caps/flaps) |
-| `tools/overlay.py` | draws an annotation on its scan → `shots/overlay_<id>.jpg` |
+| `tools/overlay.py` | draws an annotation on its scan → `shots/overlay_<id>.jpg` (round items: lid outline, rim ring, print up direction) |
 | `tools/shoot.sh` | headless Chrome screenshot of `?box=<id>&fold=<0..1>&az=<deg>[&el=<deg>]` into `shots/` (args: `id fold [az] [el]`; `el` may be negative) |
-| `tools/headless.py` | the one way tools run headless Chrome: a lock file allows ONE instance at a time (little RAM), temp profile removed, process group killed afterwards |
+| `tools/headless.py` | the one way tools run headless Chrome: a lock file allows ONE instance at a time (little RAM), temp profile removed, process group killed afterwards; `--size 390,844 --dpr 3` for phone shots |
 | `releases.json`, `tools/release.py` | releases, dropped and scheduled (newest first); `release.py schedule <box ids...>` (5 per day after the latest), `schedule --list`, `unschedule <date>`, `add <id> <box ids...> [--title T] [--date D]`, `rm <id>`, `list`, `weeks` |
 | `tools/release_media.py` | a release's preview still `shots/release_<id>.png` (1200×630, as at 00:01 LA on its drop date); `--og` writes the committed link page `drops/d/<date>/` + card `drops/og/<date>.jpg` (sealed until the drop, by the real clock); `--sheet` a QA frame sheet; `--timeline` the drops page card |
 | `tools/sheet.py` | labelled contact sheet of images (e.g. `shots/sheet_closed.jpg`) |
 | `tools/dieline.py` | shared: annotation loading/validation, scan loading + deskew, background mask, inside-scan transform |
 | `boxes.json` | generated geometry + metadata consumed by the viewer; `drop` = the date of the release a box belongs to |
 | `index.html`, `app.js`, `archive-view.js` | archive viewer (one film box at a time: its one view, picker, die, fold slider); `vendor/` holds three.js r180 + OrbitControls (MIT) |
-| `viewer.js` | shared by both pages: renderer/scene/orbit with the underneath lift, render on demand, framing, foldable box model with lazy textures (wireframe shimmer while loading), `?debug` overlay |
-| `drop-clock.js` | shared by both pages: drop times (00:00 America/Los_Angeles) and the local-only `?now=` fake clock |
+| `viewer.js` | shared by both pages: renderer/scene/orbit with the underneath lift, render on demand, framing, the film item models with lazy textures (wireframe shimmer while loading; `FilmModel` → `BoxModel` foldable carton, `RoundModel` tin / canister, `makeModel(info)` picks one), `?debug` overlay |
+| `drop-clock.js` | shared by both pages: drop times (00:00 America/Los_Angeles), the local-only `?now=` fake clock and `?preview=` |
 | `router.js` | shared by both pages: views (screen states) and the router (URL <-> view, history, transitions) |
 | `label.js`, `label-style.js` | shared by both pages: the labeller, floating labels for any item (anchored in 3D, leader line to a dot on it, placed clear of the screen edges, the item and the controls); the one label look, also used by the week labels printed on the drops lane |
 | `drops/` | drops page: `drops.js` (router + per-frame loop), `views/` (timeline, shipment, pack, box), `scene.js` (tweens, posing, loaders, residency), `ui.js` (controls, input), `world.js` (timeline, shipments, packs), `release.js` (procedural cartons, skins), `path.js` (collision-free paths + staggering), `collide.js` (`?debug=collide` check), `schedule.js` + `schedule.json` (weeks) |
@@ -81,6 +84,12 @@ count or lot derived from its contents). The drops page re-checks every minute a
 place when something drops. The data is in the public repo; only the pages hide it. For checking, `?now=<ISO
 8601>` sets a running fake clock on both pages, honoured only on 127.0.0.1, localhost and the tailnet preview
 100.122.218.15 (`PREVIEW_HOSTS` in `drop-clock.js`).
+
+Items that are in no release yet (boxes.json entries without `drop`) are hidden on the real site. On the preview
+hosts only, `?preview=1` shows them anyway: the archive lists them (`?box=<id>&preview=1`), and the drops page
+adds one extra released pack, release id `preview`, on the day after the last scheduled release, holding all of
+them (`drops/?release=preview&preview=1`); `?preview=<id>,<id>,...` makes that pack of exactly those items (any
+items, e.g. a tin next to some cartons). Both pages keep `preview` in the URL while you browse.
 
 `drops/` shows the releases. Every week is a **shipment**: one plain master shipper (brown kraft in
 even weeks counted from the launch week, white in odd weeks) holding a **pack** per day of the week (the launch
@@ -269,6 +278,40 @@ Big cartons (Polaroid instant film) are often scanned in two halves, e.g. front 
   detect.py stays single-scan (run it on each scan for a starting grid, then merge by hand).
 - If both halves are cut at the shared fold (a few px of a wall missing), keep it: wall snapping evens out the sizes.
 
+## Round items: tins and canister caps
+
+Bulk-film tins (lid photographed) and 35 mm canister caps are scanned top-down as a circle. They are a second model
+type, `"model": "round"`: a cylinder standing lid up, the lid's top and rolled rim textured with the rectified lid
+photo; walls, bottom and inside aren't in the scan and are synthesised (tins: brushed metal, lid wall in the rim's
+colour when the rim is coloured; caps: a black or translucent grey canister with the cap on top). Opening (the
+fold slider, labelled "Lid") lifts the lid off, carries it across and sets it down top-up beside the base; inside
+a tin lies a dark wound film roll on its core, inside a canister a film cassette with its spool end. On the drops
+page they are packed, carried and displayed upright (their bounding box for packing, paths and `?debug=collide`).
+
+```json
+{
+  "id": "00374_000", "file": "00374_000.jpg", "model": "round", "kind": "tin",
+  "ellipse": {"cx": 1282.9, "cy": 1291.4, "a": 1035.3, "b": 1027.3, "angle": 114.5},
+  "roll": 0, "diameter_mm": 43.7, "height_mm": 40.0, "lid_mm": 9.0, "rim": 0.05, "contents": "roll"
+}
+```
+
+- `kind`: `tin` | `cap`. `ellipse` = the lid's outline in scan px (centre, semi-axes `a` ≥ `b`, `angle` of `a` in
+  degrees, image axes); or `"circle": {"cx", "cy", "r"}`. prep maps the ellipse onto a circle (slight perspective
+  taken out) → `assets/<id>.webp` (2048 px square, transparent outside the lid), `_md` (1024 px), `_thumb`.
+- `roll`: turns the print (degrees CCW) so it reads upright with the item's front towards the viewer.
+- `diameter_mm` (the lid), `height_mm` (closed, overall), `lid_mm` (lid depth), `rim` (the rolled rim's width as a
+  fraction of the lid radius; it and the ring next to it give the lid wall's colour). round_model.py proposes them:
+  caps 32.5 × 51 mm (lid 8); a tin for one cassette 38 × 55 mm (lid 12); bulk tins from the CSV's
+  quantity/unit/notes (100 ft → ~97 mm, longer rolls bigger, ≥ 50 mm; height = film width + 5 mm; lid 9). On
+  flatbed scans with a believable DPI the measured diameter wins when it is within −20/+25 % of that.
+- `contents` (`roll` | `cassette`, default by kind/subtype) and `body` (`metal` | `black` | `translucent`, default:
+  tins metal, caps black when the cap's rim is dark) are optional overrides.
+- Scale: 31.75 mm per world unit (1000 px of an 800 dpi scan), the same as the carton models.
+- boxes.json: `"model": "round"`, `kind`, `subtype` (the CSV's item_subtype; "Bulk Roll" makes the label
+  `35MM BULK · …`) and `round` (world units: `d`, `base_d`, `h`, `lid_h`, `rim`, `contents`, `body`, `lid_wall`)
+  instead of `panels`/`dims`.
+
 ## Adding a box
 
 1. Find the `film_box_outside` scan in the archive CSV (`filename` column).
@@ -280,6 +323,19 @@ Big cartons (Polaroid instant film) are often scanned in two halves, e.g. front 
 4. If the item has an inside scan: `tools/inside.py <id>` and look at `shots/inside_<id>.jpg`; fix with `points`
    or set `"inside": false` (see above).
 5. `tools/prep.py <id>`, then `tools/shoot.sh <id> 1 35` and `tools/shoot.sh <id> 1 -145`.
+
+Round item (a tin or canister cap photographed top-down, see above; `queue.py` lists `film_cartridge` rows with
+`[cartridge]`, and bulk-film tins are also filed as `film_box_outside`, e.g. 00171, 00175, 00179, 00183, 00185, 00531,
+00532, 00581):
+
+1. `tools/round_model.py --write <id>` (`--kind cap` for a canister cap; it guesses from the CSV) → draft
+   `annotations/<id>.json` + `shots/round_<id>.jpg`. Check the green ellipse hugs the lid's outer edge all round
+   (rays that met a shadow or the scan border are dropped by the fit; its rms is printed); set `roll` if the print
+   isn't upright; check the proposed size against the CSV (quantity/unit/notes) and fix by hand if needed.
+2. `tools/prep.py <id>`, then `tools/shoot.sh <id> 1 35`, `tools/shoot.sh <id> 1 35 -60` (underside) and
+   `tools/shoot.sh <id> 0 30 45` (open); look for a lid print that reads upright and fills the top to its rim.
+3. Not round and not a carton (cartridges, foil wraps, side photos of a cassette, flat labels): skipped.txt.
+   A `film_cartridge` row that is really a flat carton goes in `CARTONS` in queue.py (queued untagged).
 
 ## Credits / disclaimer
 

@@ -28,4 +28,10 @@ const loaded = Date.now();
 export const now = () => (Number.isFinite(fake) ? fake + Date.now() - loaded : Date.now());
 export const isFake = Number.isFinite(fake);
 
+// ?preview=1 (preview hosts only): items that aren't in any release yet (boxes.json entries without a drop date)
+// show up anyway: in the archive, and on the drops page as one extra released pack (drops.js); ?preview=<id>,<id>,...
+// makes that pack of exactly those items (e.g. a tin next to cartons). null when off, true or a list of ids.
+const previewParam = isPreview ? new URLSearchParams(location.search).get('preview') : null;
+export const preview = previewParam ? (previewParam === '1' ? true : previewParam.split(',')) : null;
+
 export const dropped = (date, t = now()) => !!date && dropTime(date) <= t;

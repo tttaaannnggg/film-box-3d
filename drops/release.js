@@ -3,6 +3,7 @@
 // film boxes come out one by one and stand in rows in front of the carton, fronts towards +z.
 import * as THREE from 'three';
 import { inOut, liftPath, stagger } from './path.js';
+import { boxName } from '../viewer.js';
 
 const deg = THREE.MathUtils.degToRad;
 const clamp01 = (t) => Math.min(1, Math.max(0, t));
@@ -660,7 +661,7 @@ function inkCanvas(w, h, ppu, max) {
   return { c, ctx, W: c.width, H: c.height };
 }
 
-const itemName = (it) => `${it.brand} ${it.product}`.toUpperCase();
+const itemName = (it) => boxName(it).toUpperCase();
 export const contentsLine = (items) => items.map(itemName).join('  ·  ') + '  ·  ';
 
 // short format for the packing list: "Instant Pack Film" -> "PACK"
@@ -1213,7 +1214,10 @@ export class ReleasePack {
     this.release = release;
     this.items = items;
     const dims = items.map((it) => it.dims);
-    const pack = packLayout(dims);
+    // round items (tins, canisters) are packed, carried and set down upright, lid up: in the carton they stand on
+    // their bottoms (footprint d × d, layer height h) where cartons lie print-up
+    const upright = items.map((it) => it.model === 'round');
+    const pack = packLayout(dims.map(([w, h, d], i) => (upright[i] ? [w, d, h] : [w, h, d])));
     const n = items.length;
     const lot = lotCode(release.id);
     this.carton = new Carton({
@@ -1239,8 +1243,8 @@ export class ReleasePack {
     // the rows (the tallest stand at the back, the others pass over them)
     this.clearY = Math.max(flaps.max.y, ...dims.map((d) => d[1])) + CLEARANCE + CORNER;
 
-    // film box slots, in display (= browse) order: packed pose (lying print-up, snug) and taken-out pose (standing
-    // in the rows in front, by size, clear of the open front flap)
+    // film box slots, in display (= browse) order: packed pose (lying print-up / upright, snug) and taken-out pose
+    // (standing in the rows in front, by size, clear of the open front flap)
     const lie = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
     const fan = rowLayout(dims, Math.max(Z, flaps.max.z + CLEARANCE - ROW_GAP));
     const slotOf = []; // item index -> slot index
@@ -1253,7 +1257,7 @@ export class ReleasePack {
       const yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.yaw ? Math.PI / 2 : 0);
       this.slots[slotOf[p.i]] = {
         id: items[p.i].id, holder, dims: dims[p.i], model: null,
-        from: new THREE.Vector3(p.x, T + p.y, p.z), fromQ: yaw.multiply(lie),
+        from: new THREE.Vector3(p.x, T + p.y, p.z), fromQ: upright[p.i] ? yaw : yaw.multiply(lie),
         to: fan.at[p.i].pos, toQ: fan.at[p.i].quat, k: 0,
       };
     }
@@ -1360,10 +1364,12 @@ export class ReleasePack {
     return lerp(lerp(closed, flaps, smooth(stage(t, 0.04, 0.26))), b, smooth(stage(t, 0.34, 0.8)));
   }
 
-  // slot index under the ray, only for boxes that are out of the carton
+  // slot index under the ray, only for boxes that are out of the carton. Meshes only: three's raycaster reports
+  // lines within a whole unit of the ray (the loading wireframes), which made a neighbour win the tap; hidden faces
+  // still count (a box that is still loading is tapped through its wireframe)
   pick(raycaster) {
     const targets = this.slots.filter((s) => s.model && s.k > 0.9 && s.holder.visible).map((s) => s.holder);
-    const hit = raycaster.intersectObjects(targets, true)[0];
+    const hit = raycaster.intersectObjects(targets, true).find((h) => h.object.isMesh);
     return hit ? hit.object.userData.releaseSlot : -1;
   }
 

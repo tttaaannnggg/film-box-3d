@@ -1,7 +1,7 @@
 // Pack: one daily pack brought forward to the front and opened, its film boxes taken out into rows in front of it
 // (a sealed pack only comes forward); browse the film boxes (b = -1: the whole display), inspect one.
 import * as THREE from 'three';
-import { boxLabel } from '../../viewer.js';
+import { boxLabel, boxName } from '../../viewer.js';
 import { PACK_SECONDS, smooth, stageT } from '../scene.js';
 import { labelLine } from '../../label-style.js';
 import { View, clamp, hits, onStage } from './view.js';
@@ -69,8 +69,7 @@ export class Pack extends View {
   title() {
     const slot = this.slot;
     if (!slot) return this.pack.title;
-    const b = this.sc.boxById.get(slot.id);
-    return `${b.brand} ${b.product}`;
+    return boxName(this.sc.boxById.get(slot.id));
   }
 
   url() {

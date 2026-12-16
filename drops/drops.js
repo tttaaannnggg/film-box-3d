@@ -4,11 +4,11 @@
 // state machine (URL <-> view, history, transitions) and the per-frame loop (world, camera, label); the world's
 // animation state lives in scene.js, the controls in ui.js. See docs/architecture.md.
 import * as THREE from 'three';
-import { BoxModel, createStage } from '../viewer.js';
+import { FilmModel, createStage } from '../viewer.js';
 import { createLabeller } from '../label.js';
 import { createRouter } from '../router.js';
 import { makeSchedule } from './schedule.js';
-import { dropped, isFake, isPreview, now } from '../drop-clock.js';
+import { dropped, isFake, isPreview, now, preview } from '../drop-clock.js';
 import { World } from './world.js';
 import { LID_MS, OFF_MS, PACK_SECONDS, createScene } from './scene.js';
 import { createUi } from './ui.js';
@@ -23,7 +23,7 @@ const DEBUG = params.get('debug') === '1';
 const COLLIDE = params.get('debug') === 'collide' && isPreview ? await import('./collide.js') : null;
 
 if (params.get('ui') === '0') document.body.classList.add('noui'); // clean frames for tools/release_media.py
-if (params.has('t')) BoxModel.instant = true; // media frames: textures appear without the flesh-out
+if (params.has('t')) FilmModel.instant = true; // media frames: textures appear without the flesh-out
 const hud = document.getElementById('hud');
 const phone = () => matchMedia('(max-width: 600px)').matches;
 const stage = createStage({ reserveBottom: () => (phone() && hud.offsetHeight ? hud.offsetHeight + 16 : 0), groundSize: 600 });
@@ -33,8 +33,17 @@ scene.fog = new THREE.Fog(0xe8e6e1, 40, 200);
 const [{ boxes }, { releases }, cfg] = await Promise.all(['../boxes.json', '../releases.json', 'schedule.json']
   .map((u) => fetch(u).then((r) => r.json())));
 const boxById = new Map(boxes.map((b) => [b.id, b]));
+// ?preview=1 / ?preview=<ids> (preview hosts only, drop-clock.js): one extra released pack, release id "preview",
+// the day after the last scheduled release, holding the items that aren't in any release yet (or the ids given)
+const previewIds = preview === true ? boxes.filter((b) => !b.drop).map((b) => b.id) : (preview ?? []).filter((id) => boxById.has(id));
+let previewDate = null;
+if (previewIds.length) {
+  const last = releases.reduce((d, r) => (r.date > d ? r.date : d), cfg.launch);
+  previewDate = new Date(Date.parse(`${last}T12:00:00Z`) + 864e5).toISOString().slice(0, 10);
+  releases.unshift({ id: 'preview', title: 'Preview', date: previewDate, boxes: previewIds });
+}
 // releases that haven't dropped yet (00:00 Los Angeles on their date) are sealed packs: date and skin only
-const schedule = makeSchedule(cfg, releases, (date) => dropped(date));
+const schedule = makeSchedule(cfg, releases, (date) => dropped(date) || date === previewDate);
 const droppedKey = (t) => releases.filter((r) => dropped(r.date, t)).map((r) => r.id).join();
 const droppedNow = droppedKey(now());
 // a pack unseals by itself at its drop: re-check every minute and reload into the same place (the URL is the state)
@@ -102,7 +111,7 @@ function resolve(loc) {
 // every level sets its tweens for the new view (one world: all of them, in order), then the new view enters
 const steer = { scrub: null, free: false, snapView: null }; // camera: scrolling, user orbit, az/el from the URL
 const router = createRouter({
-  resolve, key: 'drops', keep: ['ui', 'now', 'debug'],
+  resolve, key: 'drops', keep: ['ui', 'now', 'debug', 'preview'],
   hooks: {
     transition(from, to, ctx) {
       ctx.still = ctx.immediate || REDUCED.matches; // reduced motion: things are put in place at once (the camera glides)
