@@ -73,7 +73,7 @@ class Tween {
   step(now) {
     if (this.value === this.to) return false;
     const k = this.dur ? clamp01((now - this.start) / this.dur) : 1;
-    this.value = this.from + (this.to - this.from) * k;
+    this.value = k >= 1 ? this.to : this.from + (this.to - this.from) * k; // exactly: done tweens stop rendering
     return true;
   }
 }
