@@ -911,23 +911,36 @@ export function packLayout(dims) {
   return best;
 }
 
-// Contents taken out: standing on the ground in front of the carton, fronts to +z, spaced out in release order;
-// rows of at most 7, each further row nearer the viewer. z0: the first row's back edge is ROW_GAP in front of it.
+// Contents taken out: standing on the ground in front of the carton, fronts to +z, arranged by size so that every
+// box stays in sight and easy to tap: the tallest boxes in the back row, the smallest in the front (rows of at most
+// 7, each further row nearer the viewer); within a row the tallest stand in the middle with the others outwards,
+// and the shorter a box, the further forward it stands (a shallow stagger: big ones behind). Size: standing height
+// (what hides what from the camera, which looks down at the rows), then volume. z0: the first row's back edge is
+// ROW_GAP in front of it. Returns { at: pose per item, order: items in display order (back row left -> right,
+// then the rows in front), which is also the browse order }.
 export function rowLayout(dims, z0, perRow = 7) {
-  const GX = 0.45, GZ = 0.9;
-  const out = [];
+  const GX = 0.45, GZ = 0.9, STAGGER = 0.7;
+  const vol = (i) => dims[i][0] * dims[i][1] * dims[i][2];
+  const bySize = dims.map((d, i) => i).sort((a, b) => dims[b][1] - dims[a][1] || vol(b) - vol(a) || a - b);
+  const at = [];
+  const order = [];
   let z = z0 + ROW_GAP;
   for (let r = 0; r * perRow < dims.length; r++) {
-    const ids = dims.map((d, i) => i).slice(r * perRow, (r + 1) * perRow);
-    const depth = Math.max(...ids.map((i) => dims[i][2]));
-    let x = -(ids.reduce((s, i) => s + dims[i][0], 0) + GX * (ids.length - 1)) / 2;
-    for (const i of ids) {
-      out[i] = { pos: new THREE.Vector3(x + dims[i][0] / 2, dims[i][1] / 2, z + depth / 2), quat: new THREE.Quaternion() };
+    const ids = bySize.slice(r * perRow, (r + 1) * perRow);
+    const row = [];
+    ids.forEach((i, k) => (k % 2 ? row.unshift(i) : row.push(i))); // tallest in the middle, then outwards
+    const top = dims[ids[0]][1];
+    const forward = (i) => (1 - dims[i][1] / top) * STAGGER;
+    const depth = Math.max(...ids.map((i) => dims[i][2] + forward(i)));
+    let x = -(row.reduce((s, i) => s + dims[i][0], 0) + GX * (row.length - 1)) / 2;
+    for (const i of row) {
+      at[i] = { pos: new THREE.Vector3(x + dims[i][0] / 2, dims[i][1] / 2, z + forward(i) + dims[i][2] / 2), quat: new THREE.Quaternion() };
       x += dims[i][0] + GX;
     }
+    order.push(...row);
     z += depth + GZ;
   }
-  return out;
+  return { at, order };
 }
 
 // reference-counted textures shared between cartons (see Carton: faces that carry nothing carton-specific)
@@ -1222,22 +1235,26 @@ export class ReleasePack {
     const flaps = new THREE.Box3();
     for (const f of this.carton.flaps) flaps.expandByObject(f.pivot);
     this.carton.setOpen(0);
-    this.clearY = flaps.max.y + CLEARANCE + CORNER; // film boxes travel with their bottoms above this
+    // film boxes travel with their bottoms above this: over the open flaps and over the boxes already standing in
+    // the rows (the tallest stand at the back, the others pass over them)
+    this.clearY = Math.max(flaps.max.y, ...dims.map((d) => d[1])) + CLEARANCE + CORNER;
 
-    // film box slots: packed pose (lying print-up, snug) and taken-out pose (standing in a row in front, clear of
-    // the open front flap)
+    // film box slots, in display (= browse) order: packed pose (lying print-up, snug) and taken-out pose (standing
+    // in the rows in front, by size, clear of the open front flap)
     const lie = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
     const fan = rowLayout(dims, Math.max(Z, flaps.max.z + CLEARANCE - ROW_GAP));
-    this.order = [...pack.placed].sort((a, b) => b.y - a.y || b.z - a.z || a.x - b.x).map((p) => p.i); // top layer leaves first
+    const slotOf = []; // item index -> slot index
+    fan.order.forEach((i, k) => (slotOf[i] = k));
+    this.order = [...pack.placed].sort((a, b) => b.y - a.y || b.z - a.z || a.x - b.x).map((p) => slotOf[p.i]); // top layer leaves first
     this.slots = [];
     for (const p of pack.placed) {
       const holder = new THREE.Group();
       this.root.add(holder);
       const yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.yaw ? Math.PI / 2 : 0);
-      this.slots[p.i] = {
+      this.slots[slotOf[p.i]] = {
         id: items[p.i].id, holder, dims: dims[p.i], model: null,
         from: new THREE.Vector3(p.x, T + p.y, p.z), fromQ: yaw.multiply(lie),
-        to: fan[p.i].pos, toQ: fan[p.i].quat, k: 0,
+        to: fan.at[p.i].pos, toQ: fan.at[p.i].quat, k: 0,
       };
     }
     // an inspected film box comes forward out of its row into a lane in front of the whole display

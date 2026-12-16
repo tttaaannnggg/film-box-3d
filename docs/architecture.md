@@ -139,7 +139,10 @@ boxes can't meet one started before (or one still waiting at its start); going b
 in reverse (last out, first in). Plans: `WeekGroup` (packs out of a shipper, at construction) and
 `ReleasePack.plan()` (film boxes out of a pack, on first opening, cached per release). Sibling items leaving the
 stage slide along their rows away from the inspected one; an inspected film box comes forward into a lane in front
-of the display once the boxes in front of it are out of the way.
+of the display once the boxes in front of it are out of the way. A pack's film boxes land in rows arranged by size
+(`rowLayout`: tallest at the back, centre-out, shorter ones staggered forward); `ReleasePack.slots` (and
+`PackItem.infos`) are in that display order, which is the browse order, while the carton's prints keep release
+order. Film boxes travel above the tallest box already standing in the rows as well as above the flaps.
 
 `?debug=collide` (preview hosts only) loads `drops/collide.js`: after every transition (and Play) the animation is
 sampled every <= 16 ms (the page jumps to its end), the oriented boxes of film boxes and carton slabs (walls, floor,

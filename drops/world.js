@@ -64,6 +64,8 @@ class PackItem {
       this.items = this.infos.map((b) => ({ ...b, dims: closedDims(b) }));
     }
     this.obj = this.make(FAR_RES);
+    // film boxes in the order they are shown (and browsed) when the pack is open: by size, see rowLayout
+    if (this.release) this.infos = this.obj.slots.map((s) => boxById.get(s.id));
     this.root = this.obj.root;
     this.root.userData.nav = this;
     const { X, Z, H } = this.obj.size;

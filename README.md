@@ -97,6 +97,12 @@ timeline → a shipment's packs → a pack's film boxes → a film box (brought 
 credit and "open in archive" `../?box=<id>`). Back (Esc, ↑, browser back) reverses it exactly: contents go back
 into their slots, flaps close. You can orbit/zoom at every level, also from underneath. Sealed packs can be
 inspected but don't open.
+An opened pack's film boxes are arranged by size so that every one stays in sight and easy to tap (`rowLayout` in
+`drops/release.js`): by standing height, the tallest in the back row and the smallest in front (rows of at most 7);
+within a row the tallest stand in the middle with the others outwards, and shorter boxes stand a little further
+forward. Browsing (←/→, swipe) follows that arrangement: the back row left to right, then the next row forward.
+Every box of every scheduled pack is tappable when opened on a 390×844 phone (the smallest tap area: about 20×20 px
+in the 21-box launch display, none hidden; release order left some launch boxes fully behind others).
 Nothing passes through anything while it moves (`drops/path.js`): packs and film boxes leave their container
 straight up until they clear its walls and open flaps (real bounding boxes + a margin), travel above everything,
 and come straight down onto their spot, which sits clear of the open front flap; their starts are staggered so
