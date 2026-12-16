@@ -391,6 +391,8 @@ export class BoxModel {
     this.nodes = [];
     this.level = null;           // wanted texture level
     this.insideWanted = false;
+    // a hang tab shows its inside face even when the box is closed: those boxes always want the inside print
+    this.insideAlways = !!info.inside && info.panels.some((p) => p.role === 'hanger');
     this.cur = { texture: null, inside: null }; // urls of the textures in use
     this.pending = 0;
     this.seq = { texture: 0, inside: 0 };
@@ -471,7 +473,7 @@ export class BoxModel {
   sync() {
     const want = {
       texture: this.level && textureUrl(this.info, 'texture', this.level, this.base),
-      inside: this.level && this.insideWanted ? textureUrl(this.info, 'inside', this.level, this.base) : null,
+      inside: this.level && (this.insideWanted || this.insideAlways) ? textureUrl(this.info, 'inside', this.level, this.base) : null,
     };
     this.inflight ??= {};
     return Promise.all(['texture', 'inside'].map(async (kind) => {
