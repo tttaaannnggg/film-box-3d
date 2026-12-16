@@ -588,13 +588,22 @@ function focusBox(i = null) {
     return worldBox(g.root, g.shipper.box(false)).expandByScalar(1.4);
   }
   if (st.depth === 1) {
-    // the whole shipment stays in view; the box shrinks towards the focused pack
-    const p = week().packs[i ?? st.p];
-    const all = worldBox(p.group.root, p.group.box());
-    const one = worldBox(p.group.root, p.box()).expandByScalar(1.4);
-    all.min.lerp(one.min, 0.25);
-    all.max.lerp(one.max, 0.25);
-    return all;
+    // the focused pack is in the middle (the title names it), with its neighbours; landscape screens keep more of
+    // the shipment in view, portrait ones zoom in on the pack
+    const g = week();
+    const k = i ?? st.p;
+    const at = (j) => worldBox(g.root, g.packs[j].box());
+    const c = at(k).getCenter(new THREE.Vector3());
+    const b = at(k);
+    for (const j of [k - 1, k + 1]) if (g.packs[j]) b.union(at(j));
+    b.expandByScalar(0.8);
+    const all = worldBox(g.root, g.box());
+    const toAll = camera.aspect < 1 ? 0 : 0.45;
+    b.min.lerp(all.min, toAll);
+    b.max.lerp(all.max, toAll);
+    // recentred on the pack, same extent
+    const hx = Math.max(b.max.x - c.x, c.x - b.min.x), hz = Math.max(b.max.z - c.z, c.z - b.min.z);
+    return new THREE.Box3(new THREE.Vector3(c.x - hx, b.min.y, c.z - hz), new THREE.Vector3(c.x + hx, b.max.y, c.z + hz));
   }
   const p = pack();
   const s = p.tw.value;

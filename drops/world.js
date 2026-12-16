@@ -204,12 +204,12 @@ export class World {
     for (let d = -8; d < len - 8; d += 2.4) {
       const m = new THREE.Mesh(dashGeo, dashMat);
       m.rotation.x = -Math.PI / 2;
-      m.position.set(d, 0.004, 7.2);
+      m.position.set(d, 0.008, 7.2);
       this.root.add(m);
     }
     for (const g of this.weeks) {
       const m = floorMarker(g.week, 4.2, aniso);
-      m.position.set(g.home.x + g.left + 2.1, 0.006, g.depth.front + 1.6);
+      m.position.set(g.home.x + g.left + 2.1, 0.014, g.depth.front + 1.6);
       this.root.add(m);
     }
   }

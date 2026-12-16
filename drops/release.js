@@ -943,6 +943,12 @@ function releaseShared(tex) {
   }
 }
 
+// Things printed or stuck on a board face sit in separate layers above it, far enough apart for the depth buffer
+// at the distances cartons are seen from (no flicker in motion): bands, tape, packing list; labels and tape tabs;
+// knife cuts on the tape. Their materials are also pulled forward in depth (polygonOffset) as a backstop.
+const LIFT = [0.004, 0.008, 0.012];
+const DECAL_OFFSET = (layer) => ({ polygonOffset: true, polygonOffsetFactor: -layer, polygonOffsetUnits: -4 * layer });
+
 // ---------- cartons ----------
 // A regular slotted carton: walls, floor, four top flaps, tape, label, marks. Used for release packs, sealed
 // (not yet released) packs and the weekly master shippers.
@@ -984,7 +990,7 @@ export class Carton {
     const contents = band;
     const decal = (map, w, h) => {
       const m = new THREE.Mesh(this.keep(new THREE.PlaneGeometry(w, h)),
-        mat({ map: this.keep(map), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+        mat({ map: this.keep(map), transparent: true, depthWrite: false, ...DECAL_OFFSET(1) }));
       m.receiveShadow = true;
       return m;
     };
@@ -1026,7 +1032,7 @@ export class Carton {
       const { texture: manifestTex, h: mh } = manifest(mw, Math.min(top * 0.6, mw * 0.8));
       const m = decal(manifestTex, mw, mh);
       m.rotation.y = Math.PI / 2;
-      m.position.set(X + 0.003, top * 0.36, 0); // centre of the area below the arrows
+      m.position.set(X + LIFT[0], top * 0.36, 0); // centre of the area below the arrows
       this.root.add(m);
     }
     const [floorO, floorI] = board(W, D, {}, 'x');
@@ -1058,8 +1064,8 @@ export class Carton {
 
     // packing tape along the seam, over the end walls; it is slit along the seam first
     const tw = Math.min(0.75, D * 0.26);
-    const tapeMat = mat({ map: share('tape', () => tapeTexture(false, aniso)), transparent: true, roughness: skin.tape.roughness, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
-    const tabMat = mat({ map: share('tape-tab', () => tapeTexture(true, aniso)), transparent: true, roughness: skin.tape.roughness, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+    const tapeMat = mat({ map: share('tape', () => tapeTexture(false, aniso)), transparent: true, roughness: skin.tape.roughness, depthWrite: false, ...DECAL_OFFSET(1) });
+    const tabMat = mat({ map: share('tape-tab', () => tapeTexture(true, aniso)), transparent: true, roughness: skin.tape.roughness, depthWrite: false, ...DECAL_OFFSET(2) });
     const plane = (w, h, m) => {
       const p = new THREE.Mesh(this.keep(new THREE.PlaneGeometry(w, h)), m);
       p.receiveShadow = true;
@@ -1072,13 +1078,13 @@ export class Carton {
       // on the flap top, from the seam half a tape width outwards (flap-local: seam at z = -s * flapD)
       const half = plane(tw / 2, 2 * X, tapeMat);
       half.rotation.set(-Math.PI / 2, 0, Math.PI / 2); // tape texture runs along v
-      half.position.set(0, T + 0.002, -s * (flapD - tw / 4));
+      half.position.set(0, T + LIFT[0], -s * (flapD - tw / 4));
       f.pivot.add(half);
       // over the flap's end edges, down to the side wall top
       for (const e of [1, -1]) {
         const lip = plane(tw / 2, 2 * T, tapeMat);
         lip.rotation.y = e * Math.PI / 2;
-        lip.position.set(e * (X + 0.002), 0, -s * (flapD - tw / 4));
+        lip.position.set(e * (X + LIFT[0]), 0, -s * (flapD - tw / 4));
         f.pivot.add(lip);
       }
       this.tapeHalves.push(half);
@@ -1087,28 +1093,28 @@ export class Carton {
       const bh = Math.min(0.085, flapD * 0.08);
       const band = decal(edgeBandTexture(contents, 2 * X * 0.92, bh, aniso), 2 * X * 0.92, bh);
       band.rotation.set(-Math.PI / 2, 0, s > 0 ? 0 : Math.PI);
-      band.position.set(0, T + 0.002, -s * (0.05 + bh / 2));
+      band.position.set(0, T + LIFT[0], -s * (0.05 + bh / 2));
       f.pivot.add(band);
     });
     for (const e of [1, -1]) {
       const tab = plane(tw, tabLen, tabMat);
       tab.rotation.y = e * Math.PI / 2;
-      tab.position.set(e * (X + 0.002), top - tabLen / 2, 0);
+      tab.position.set(e * (X + LIFT[1]), top - tabLen / 2, 0); // over the packing list, if they meet
       this.root.add(tab);
     }
     // the knife cut: a dark line that runs along the seam and down the tabs
-    const cutMat = mat({ color: 0x2a1a0c, roughness: 1, polygonOffset: true, polygonOffsetFactor: -4 });
+    const cutMat = mat({ color: 0x2a1a0c, roughness: 1, ...DECAL_OFFSET(3) });
     const cutGeo = this.keep(new THREE.PlaneGeometry(1, 0.014).translate(0.5, 0, 0));
     this.cut = plane(1, 1, cutMat);
     this.cut.geometry = cutGeo;
     this.cut.rotation.x = -Math.PI / 2;
-    this.cut.position.set(-X, top + 2 * T + 0.004, 0);
+    this.cut.position.set(-X, top + 2 * T + LIFT[1], 0);
     this.cutLen = 2 * X;
     this.root.add(this.cut);
     this.tabCuts = [1, -1].map((e) => {
       const c = new THREE.Mesh(cutGeo, cutMat);
       c.rotation.set(0, e * Math.PI / 2, -Math.PI / 2);
-      c.position.set(e * (X + 0.004), top + 2 * T, 0);
+      c.position.set(e * (X + LIFT[2]), top + 2 * T, 0);
       this.root.add(c);
       return c;
     });
@@ -1118,8 +1124,8 @@ export class Carton {
     let lw = lh * 1.5;
     if (lw > X * 0.9) (lw = X * 0.9), (lh = lw / 1.5);
     const label = new THREE.Mesh(this.keep(new THREE.PlaneGeometry(lw, lh)),
-      mat({ map: this.keep((skin.label === 'tag' ? tagLabelTexture : labelTexture)(labelSpec, aniso)), roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -3 }));
-    label.position.set(X - lw / 2 - Math.min(0.35, X * 0.12), fbH * 0.48, Z + 0.003);
+      mat({ map: this.keep((skin.label === 'tag' ? tagLabelTexture : labelTexture)(labelSpec, aniso)), roughness: 0.55, ...DECAL_OFFSET(2) }));
+    label.position.set(X - lw / 2 - Math.min(0.35, X * 0.12), fbH * 0.48, Z + LIFT[1]);
     label.rotation.z = deg(rng(seed)() * 3 - 1.5);
     label.receiveShadow = true;
     this.root.add(label);
@@ -1128,7 +1134,7 @@ export class Carton {
       const m = Math.min(0.11, lh * 0.08);
       const [fw, fh] = [lw + 2 * m + 0.06, lh + 2 * m + 0.06];
       const frameBand = decal(frameBandTexture(contents, fw, fh, m, aniso), fw, fh);
-      frameBand.position.set(label.position.x, label.position.y, Z + 0.002);
+      frameBand.position.set(label.position.x, label.position.y, Z + LIFT[0]);
       this.root.add(frameBand);
     }
     this.flapD = flapD;
