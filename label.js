@@ -10,6 +10,7 @@
 // after each render (render on demand: no frames of its own). A label fades + rises in, hides at once or fades out.
 // Several labels can be up at once (show(item, { id })), e.g. a pinned one and a hover one.
 import * as THREE from 'three';
+import { LABEL_STYLE, ink, labelCssVars } from './label-style.js';
 
 const SIDES = { auto: ['ne', 'nw', 'se', 'sw', 'e', 'w'], above: ['ne', 'nw'], below: ['se', 'sw'] };
 
@@ -18,15 +19,16 @@ const CSS = `
 .flabel.on { opacity: 1; transform: none; visibility: visible; transition: opacity var(--flabel-in) ease-out, transform var(--flabel-in) ease-out; }
 .flabel.fade { visibility: visible; transition: opacity var(--flabel-out) ease-in, transform var(--flabel-out) ease-in; }
 .flabel.off { visibility: hidden !important; }
-.flabel svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.flabel svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: var(--lbl-line-halo); }
 .flabel path { fill: none; stroke: var(--flabel-line); stroke-width: var(--flabel-width); }
 .flabel circle { fill: var(--flabel-line); }
-.flabel .tag { position: absolute; left: 0; top: 0; box-sizing: border-box; max-width: min(280px, calc(100vw - 20px));
-  padding: 3px 8px 4px; background: rgba(250,249,246,.94); box-shadow: 0 1px 3px rgba(0,0,0,.12);
-  font: 12px/1.35 system-ui, sans-serif; color: #222; white-space: nowrap; }
+.flabel .tag { position: absolute; left: 0; top: 0; box-sizing: border-box; max-width: min(300px, calc(100vw - 20px));
+  padding: 1px 2px 4px; font-family: var(--lbl-font); white-space: nowrap; text-shadow: var(--lbl-halo);
+  -webkit-text-stroke: 3px var(--lbl-stroke); paint-order: stroke fill; }
+.flabel .tag span { -webkit-text-stroke-width: 2.5px; }
 .flabel .tag b, .flabel .tag span { display: block; overflow: hidden; text-overflow: ellipsis; }
-.flabel .tag b { font-weight: 600; font-size: 13px; }
-.flabel .tag span { color: #444; }
+.flabel .tag b { font-size: var(--lbl-title-size); line-height: 1.2; font-weight: var(--lbl-title-weight); letter-spacing: var(--lbl-title-track); color: var(--lbl-title-color); }
+.flabel .tag span { font-size: var(--lbl-sub-size); line-height: 1.35; font-weight: var(--lbl-sub-weight); letter-spacing: var(--lbl-sub-track); color: var(--lbl-sub-color); }
 .flabel.on .tag.act { pointer-events: auto; cursor: pointer; }
 .noui .flabel { display: none; }
 `;
@@ -35,11 +37,13 @@ let styled = false;
 // container: where the labels go (fixed over the viewport); canvas: the renderer's canvas (its size maps the
 // projection to px); requestRender: ask for a frame (render on demand); avoid: elements to keep clear of (hidden /
 // zero-size ones are skipped); margin: px from the viewport edges and those elements; gap: px between tag and item;
-// offset: px from the dot to the tag's near end; placement: 'auto' | 'above' | 'below'; line: { color, width, dot
-// radius }; fade: { in, out } ms and rise px; reducedMotion: a MediaQueryList (no rise while it matches)
+// offset: px from the dot to the tag's near end; placement: 'auto' | 'above' | 'below'; text: { title, subtitle }
+// px sizes; line: { color, width, dot radius }; fade: { in, out } ms and rise px; reducedMotion: a MediaQueryList
+// (no rise while it matches). The look (typography, halo, rule colour) is label-style.js, shared with the ground
+// labels.
 export function createLabeller({
   container = document.body, camera, canvas, requestRender = () => {}, avoid = [], margin = 10, gap = 10, offset = 16,
-  placement = 'auto', line = {}, fade = {}, reducedMotion = matchMedia('(prefers-reduced-motion: reduce)'),
+  placement = 'auto', text = {}, line = {}, fade = {}, reducedMotion = matchMedia('(prefers-reduced-motion: reduce)'),
 } = {}) {
   if (!styled) {
     const style = document.createElement('style');
@@ -47,7 +51,8 @@ export function createLabeller({
     document.head.append(style);
     styled = true;
   }
-  const { color = '#222', width = 1, dot = 2.25 } = line;
+  const { color = ink(LABEL_STYLE.rule.alpha), width = 1, dot = 2 } = line;
+  const vars = `${labelCssVars(text)};--lbl-line-halo:drop-shadow(0 0 0.75px rgba(${LABEL_STYLE.paper}, 0.95)) drop-shadow(0 0 1px rgba(${LABEL_STYLE.paper}, 0.7))`;
   const { in: fadeIn = 150, out: fadeOut = 400, rise = 4 } = fade;
   const sides = SIDES[placement] ?? SIDES.auto;
   const labels = new Map(); // id -> label
@@ -81,7 +86,7 @@ export function createLabeller({
     const root = document.createElement('div');
     root.className = 'flabel';
     root.setAttribute('aria-hidden', 'true'); // the item itself carries the accessible name
-    root.style.cssText = `--flabel-in:${fadeIn}ms;--flabel-out:${fadeOut}ms;--flabel-line:${color};--flabel-width:${width}`;
+    root.style.cssText = `--flabel-in:${fadeIn}ms;--flabel-out:${fadeOut}ms;--flabel-line:${color};--flabel-width:${width};${vars}`;
     root.innerHTML = `<svg><path/><circle r="${dot}"/></svg><div class="tag"><b></b><span></span></div>`;
     container.append(root);
     const L = {

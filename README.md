@@ -28,7 +28,7 @@ Infrared 750nm (`00036_000`).
 | `viewer.js` | shared by both pages: renderer/scene/orbit with the underneath lift, render on demand, framing, foldable box model with lazy textures (wireframe shimmer while loading), `?debug` overlay |
 | `drop-clock.js` | shared by both pages: drop times (00:00 America/Los_Angeles) and the local-only `?now=` fake clock |
 | `router.js` | shared by both pages: views (screen states) and the router (URL <-> view, history, transitions) |
-| `label.js` | shared by both pages: the labeller, floating labels for any item (anchored in 3D, leader line to a dot on it, placed clear of the screen edges, the item and the controls) |
+| `label.js`, `label-style.js` | shared by both pages: the labeller, floating labels for any item (anchored in 3D, leader line to a dot on it, placed clear of the screen edges, the item and the controls); the one label look, also used by the week labels printed on the drops lane |
 | `drops/` | drops page: `drops.js` (router + per-frame loop), `views/` (timeline, shipment, pack, box), `scene.js` (tweens, posing, loaders, residency), `ui.js` (controls, input), `world.js` (timeline, shipments, packs), `release.js` (procedural cartons, skins), `path.js` (collision-free paths + staggering), `collide.js` (`?debug=collide` check), `schedule.js` + `schedule.json` (weeks) |
 | `docs/architecture.md` | how the pages are put together: views, router, items, labeller, loaders, animation paths; adding a view or an item kind |
 | `archive_database.csv` | archive metadata (brand, product, format, ISO, expiry, contributor) |
@@ -105,11 +105,13 @@ reverse (last out, first in). A pack brought forward first slides straight out o
 from it (packs still in the shipper ride along with it). An inspected film box comes straight forward into a lane
 in front of the display once the boxes in front of it have slid aside, and goes back refolded first; browsing
 at that level slides the boxes along the lane. With `prefers-reduced-motion` things move into place at once.
-A floating label points at the focused item once the camera has settled on it (shipment: week / pack count;
-pack: date / skin and box count, sealed packs only their date; film box: brand product / format · ISO · expiry):
-a leader line from its underline to a dot on the item, kept on screen and clear of the item and the controls. It
-hides as soon as anything moves or the selection changes, follows the item while you orbit, and a tap on it does
-what tapping the item does.
+A floating label points at the focused item once the camera has settled on it, in the look of the week labels
+printed on the lane (no panel: bold title, small uppercase subtitle, thin grey rule; a paper-coloured halo keeps it
+legible over dark boxes): shipment `2026-W51` / `15–20 DEC · 6 PACKS`; pack `2026-12-16` / `TE PACK · 5 BOXES`
+(sealed: `SEALED`, nothing about its contents); film box `KODAK GOLD 200` / `35MM · ISO 200 · EXP 2013-10` (the
+archive's label too). A leader line runs from its underline to a dot on the item; it stays on screen and clear of
+the item and the controls, hides as soon as anything moves or the selection changes, follows the item while you
+orbit, and a tap on it does what tapping the item does.
 The focused level gets the whole stage: when you inspect, the other weeks / the shipper and sibling packs /
 sibling film boxes glide out of frame and stop rendering (no draw calls, shadows or picking) until you step back.
 Loading follows the stage: the timeline and shipments fetch no film-box assets (cartons are procedural); a pack

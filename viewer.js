@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { isPreview } from './drop-clock.js';
+import { labelLine } from './label-style.js';
 
 export const deg = THREE.MathUtils.degToRad;
 export const ease = (t) => t * t * (3 - 2 * t);
@@ -668,8 +669,8 @@ export function closedDims(info) {
   return [s.x, s.y, s.z];
 }
 
-// a film box's label (label.js): "Ilford HP5 Plus" / "120 · ISO 400 · exp. 2026-09"
+// a film box's label (label.js, label-style.js register): "ILFORD HP5 PLUS" / "120 · ISO 400 · EXP 2026-09"
 export const boxLabel = (b) => ({
-  title: `${b.brand} ${b.product}`,
-  subtitle: [b.format, b.iso && `ISO ${b.iso}`, b.expiry && `exp. ${b.expiry}`].filter(Boolean).join(' · '),
+  title: `${b.brand} ${b.product}`.toUpperCase(),
+  subtitle: labelLine(b.format, b.iso && `ISO ${b.iso}`, b.expiry && `exp ${b.expiry}`),
 });

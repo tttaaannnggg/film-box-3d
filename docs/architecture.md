@@ -94,7 +94,10 @@ Objects can be rebuilt under an item (a pack's carton is remade when it is sharp
 
 ## Labeller
 
-`label.js` renders whatever an item's `label()` returns; it knows nothing about packs or boxes.
+`label.js` renders whatever an item's `label()` returns; it knows nothing about packs or boxes. Its look comes from
+`label-style.js` (`LABEL_STYLE`, `labelCssVars()`), which the ground labels on the drops lane are drawn with too
+(`drawLabel()` on a canvas), so the two can't drift; label text is terse and uppercase, parts joined by " · "
+(`labelLine()`).
 
 ```js
 const labels = createLabeller({
@@ -102,7 +105,8 @@ const labels = createLabeller({
   avoid: [elements],              // safe areas (bottom bar, buttons): labels keep clear of them
   margin, gap, offset,            // px: viewport edges / item / dot to the tag's near end
   placement: 'auto',              // 'auto' (above, flips below / beside) | 'above' | 'below'
-  line: { color, width, dot },    // leader line
+  text: { title: 15, subtitle: 10.5 }, // px sizes (the rest of the look: label-style.js)
+  line: { color, width, dot },    // leader line (default: the shared rule colour, 1 px)
   fade: { in: 150, out: 400, rise: 4 },
   reducedMotion,                  // MediaQueryList; no rise while it matches
 });

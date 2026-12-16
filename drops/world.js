@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { Carton, ReleasePack, SKIN_NAMES, lotCode } from './release.js';
 import { closedDims } from '../viewer.js';
+import { drawLabel, labelLine } from '../label-style.js';
 import { Path, inOut, liftPath, stagger } from './path.js';
 
 const SEALED = { W: 2.9, D: 2.4, Hin: 2.0 }; // inner size of a sealed pack (contents unknown)
@@ -33,18 +34,12 @@ export function weekRange(week) {
   return a.mon === b.mon ? `${a.day}–${b.day} ${b.mon}` : `${a.day} ${a.mon} – ${b.day} ${b.mon}`;
 }
 
-function floorMarker(week, w, aniso) {
+// the week's label printed on the lane, in the shared label look (label-style.js)
+function floorMarker(label, w, aniso) {
   const c = document.createElement('canvas');
   c.width = 1024;
   c.height = 256;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = 'rgba(40,36,30,0.75)';
-  ctx.fillRect(0, 0, 1024, 10);
-  ctx.font = '600 104px system-ui, sans-serif';
-  ctx.textBaseline = 'top';
-  ctx.fillText(week.id, 0, 40);
-  ctx.font = '400 56px system-ui, sans-serif';
-  ctx.fillText(`${weekRange(week).toUpperCase()} · ${week.days.length} PACKS`, 4, 170);
+  drawLabel(c.getContext('2d'), label, { size: 104, width: 1024 });
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = aniso;
@@ -105,11 +100,14 @@ class PackItem {
     return this.sealed ? `${this.dayName} · sealed` : `${this.dayName} · ${this.skinName}`;
   }
 
-  // floating label: date (+ name) / skin and box count; sealed: only the date
+  // floating label (label-style.js register): "2026-12-16" / "TE PACK · 5 BOXES" (a named release: its name first);
+  // sealed: "SEALED", nothing about its contents
   get label() {
-    if (this.sealed) return { title: this.dayName, subtitle: 'sealed' };
+    const title = this.day.date;
+    if (this.sealed) return { title, subtitle: labelLine('sealed') };
+    const name = this.release.title && !/^Release \d{4}-\d{2}-\d{2}$/.test(this.release.title) ? this.release.title : null;
     const n = this.infos.length;
-    return { title: this.dayName, subtitle: `${this.skinName} · ${n} box${n === 1 ? '' : 'es'}` };
+    return { title, subtitle: labelLine(name, `${this.day.skin} pack`, `${n} box${n === 1 ? '' : 'es'}`) };
   }
 
   // local bounds in the week group (at rest or wherever it currently is)
@@ -232,12 +230,10 @@ class WeekGroup {
     return `${this.week.id} · ${weekRange(this.week)}`;
   }
 
-  // floating label: "Week of 14 Dec" (its Monday) / "6 packs"
+  // the week's label, printed on the lane and floating over its shipper: "2026-W51" / "15–20 DEC · 6 PACKS"
   get label() {
-    const d = new Date(`${this.week.days[0].date}T00:00:00Z`);
-    d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7);
     const n = this.packs.length;
-    return { title: `Week of ${d.getUTCDate()} ${MONTH[d.getUTCMonth()]}`, subtitle: `${n} pack${n === 1 ? '' : 's'}` };
+    return { title: this.week.id, subtitle: labelLine(weekRange(this.week), `${n} pack${n === 1 ? '' : 's'}`) };
   }
 
   // local bounds of shipper + packs at rest
@@ -261,11 +257,16 @@ export class World {
       this.root.add(g.root);
       return g;
     });
-    // the lane: a paper strip with a dashed centre line and a marker per week
+    // the lane: a paper strip with a dashed centre line and a marker per week in front of its shipper; the dashes run
+    // in front of the markers (bigger shippers push the markers forward: a dash through the subtitle read as a
+    // collision of its glyphs)
     const len = x - LANE_GAP + 16;
-    const lane = new THREE.Mesh(new THREE.PlaneGeometry(len, 14), new THREE.MeshStandardMaterial({ color: 0xdcd8cf, roughness: 1 }));
+    const MARK = { w: 4.2, gap: 1.6 };
+    const dashZ = Math.max(7.2, ...this.weeks.map((g) => g.depth.front + MARK.gap + MARK.w / 8 + 0.4));
+    const laneFar = Math.max(8.5, dashZ + 1.3);
+    const lane = new THREE.Mesh(new THREE.PlaneGeometry(len, laneFar + 5.5), new THREE.MeshStandardMaterial({ color: 0xdcd8cf, roughness: 1 }));
     lane.rotation.x = -Math.PI / 2;
-    lane.position.set(len / 2 - 8, 0.002, 1.5);
+    lane.position.set(len / 2 - 8, 0.002, (laneFar - 5.5) / 2);
     lane.receiveShadow = true;
     this.root.add(lane);
     const dashGeo = new THREE.PlaneGeometry(1.2, 0.08);
@@ -273,12 +274,12 @@ export class World {
     for (let d = -8; d < len - 8; d += 2.4) {
       const m = new THREE.Mesh(dashGeo, dashMat);
       m.rotation.x = -Math.PI / 2;
-      m.position.set(d, 0.008, 7.2);
+      m.position.set(d, 0.008, dashZ);
       this.root.add(m);
     }
     for (const g of this.weeks) {
-      const m = floorMarker(g.week, 4.2, aniso);
-      m.position.set(g.home.x + g.left + 2.1, 0.014, g.depth.front + 1.6);
+      const m = floorMarker(g.label, MARK.w, aniso);
+      m.position.set(g.home.x + g.left + MARK.w / 2, 0.014, g.depth.front + MARK.gap);
       this.root.add(m);
     }
   }
