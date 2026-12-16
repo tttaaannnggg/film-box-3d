@@ -1,6 +1,7 @@
 // Archive viewer: one film box at a time, picker, fold slider, orbit (incl. underneath).
 import * as THREE from 'three';
 import { BoxModel, clamp01, createStage } from './viewer.js';
+import { boxLabel, createCallout } from './callout.js';
 import { dropped } from './drop-clock.js';
 
 const params = new URLSearchParams(location.search);
@@ -40,6 +41,28 @@ function syncUrl() {
   history.replaceState(null, '', `?${q}`);
 }
 controls.addEventListener('end', syncUrl);
+
+// floating label over the box: shown when a box is loaded, fades out after a few seconds of orbiting, back on tap
+const ORBIT_MS = 2500;
+const callout = createCallout(stage, { avoid: [ui.bar, document.getElementById('drops')] });
+const showLabel = () => model && callout.show({ ...boxLabel(model.info), box: () => model.bounds(), hit: () => model.root });
+let orbited = 0;      // ms of orbiting since the label was shown
+let orbitStart = 0;
+controls.addEventListener('start', () => (orbitStart = performance.now()));
+controls.addEventListener('change', () => {
+  if (orbitStart && orbited + performance.now() - orbitStart > ORBIT_MS) callout.hide({ fade: true });
+});
+controls.addEventListener('end', () => {
+  if (orbitStart) orbited += performance.now() - orbitStart;
+  orbitStart = 0;
+});
+let down = null;
+stage.renderer.domElement.addEventListener('pointerdown', (e) => (down = { x: e.clientX, y: e.clientY }));
+stage.renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6 || callout.shown) return;
+  orbited = 0;
+  showLabel();
+});
 
 const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text });
 const title = (b) => `${b.brand} ${b.product}`;
@@ -83,6 +106,8 @@ async function loadBox(info, fold, az, elev) {
   stage.setShadowFocus(s.center.setY(0), Math.max(4, s.radius * 1.5)); // big boxes: the whole shadow
   stage.syncLift(true);
   syncUrl();
+  orbited = 0;
+  showLabel();
   const m = model;
   await m.load('md');
   if (seq === loadSeq) m.load('full');

@@ -170,12 +170,14 @@ export function createStage({ reserveBottom = () => 0, reserveTop = () => 0, gro
 
   // ---------- lift: below the horizon the model floats up so you look up at its underside ----------
   const lift = { on: false, from: 0, to: 0, start: -1 };
+  const rendered = []; // called right after each render (overlays that follow the scene: no frames of their own)
   const stage = {
     renderer, scene, sun, ground, lifted, camera, controls, invalidate, resize, aim, frameSphere, fitPose, frameBox,
     setShadowFocus, view, elevation,
     aniso: renderer.capabilities.getMaxAnisotropy(),
     // what has to clear the ground when lifted (lifted-local Box3); set by the page
     liftContent: () => null,
+    onRender: (f) => rendered.push(f),
     syncLift,
     loop,
   };
@@ -224,6 +226,7 @@ export function createStage({ reserveBottom = () => 0, reserveTop = () => 0, gro
         dirty = false;
         fitClip();
         renderer.render(scene, camera);
+        for (const f of rendered) f();
       }
     });
   }

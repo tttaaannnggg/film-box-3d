@@ -27,6 +27,7 @@ Infrared 750nm (`00036_000`).
 | `index.html`, `app.js` | archive viewer (one film box at a time); `vendor/` holds three.js r180 + OrbitControls (MIT) |
 | `viewer.js` | shared by both pages: renderer/scene/orbit with the underneath lift, render on demand, framing, foldable box model with lazy textures (wireframe shimmer while loading), `?debug` overlay |
 | `drop-clock.js` | shared by both pages: drop times (00:00 America/Los_Angeles) and the local-only `?now=` fake clock |
+| `callout.js` | shared by both pages: the floating label of the selected item (anchored in 3D, leader line to a dot on it, placed clear of the screen edges, the item and the controls) |
 | `drops/` | drops page: `drops.js` (browse/inspect), `world.js` (timeline, shipments, packs), `release.js` (procedural cartons, skins), `schedule.js` + `schedule.json` (weeks) |
 | `archive_database.csv` | archive metadata (brand, product, format, ISO, expiry, contributor) |
 
@@ -58,6 +59,8 @@ starts lifted). The scene renders on demand, only when something changes (or a b
 near/far planes follow the orbit distance, panels that are covered when a box is closed (dust, tuck and glue
 flaps) aren't drawn, and the layer spacing grows with the box, so folded layers don't z-fight (phones included);
 the shadow frustum is fitted to what is on stage and texel-snapped, so shadows stay sharp and still in motion.
+A small floating label (brand product / format · ISO · expiry) points at the box when it is loaded or picked; it
+fades out after a few seconds of orbiting and comes back on a tap.
 
 `?debug=1` (both pages) shows draw calls, triangles, GPU geometries/textures (`renderer.info.memory`), bytes
 fetched and the JS heap; `?debug=slow` delays every film-box texture by 1.5 s (preview hosts only) to look at
@@ -90,6 +93,11 @@ timeline → a shipment's packs → a pack's film boxes → a film box (brought 
 credit and "open in archive" `../?box=<id>`). Back (Esc, ↑, browser back) reverses it exactly: contents go back
 into their slots, flaps close. You can orbit/zoom at every level, also from underneath. Sealed packs can be
 inspected but don't open.
+A floating label points at the focused item once the camera has settled on it (shipment: week / pack count;
+pack: date / skin and box count, sealed packs only their date; film box: brand product / format · ISO · expiry):
+a leader line from its underline to a dot on the item, kept on screen and clear of the item and the controls. It
+hides as soon as anything moves or the selection changes, follows the item while you orbit, and a tap on it does
+what tapping the item does.
 The focused level gets the whole stage: when you inspect, the other weeks / the shipper and sibling packs /
 sibling film boxes glide out of frame and stop rendering (no draw calls, shadows or picking) until you step back.
 Loading follows the stage: the timeline and shipments fetch no film-box assets (cartons are procedural); a pack

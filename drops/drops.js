@@ -4,6 +4,7 @@
 // back (Esc, ↑, browser back) puts it back where it was. One world: nothing is swapped out.
 import * as THREE from 'three';
 import { BoxModel, clamp01, createStage, textureUrl } from '../viewer.js';
+import { boxLabel, createCallout } from '../callout.js';
 import { makeSchedule } from './schedule.js';
 import { dropped, isFake, now } from '../drop-clock.js';
 import { FAR_RES, World } from './world.js';
@@ -276,6 +277,7 @@ setInterval(residency, 1000);
 // move to state `s` ({ depth, w, p, b, t?, fold? }); immediate: no animation (deep links, media frames)
 function apply(s, { push = false, immediate = false } = {}) {
   const prevPack = st.depth >= 2 ? pack() : null;
+  callout.hide();
   Object.assign(st, { depth: s.depth, w: s.w, p: s.p, b: s.b });
   scrub = null;
   free = false;
@@ -523,6 +525,37 @@ function pickRow() {
   return i >= 0 ? i : null;
 }
 
+// ---------- floating label on the selected item ----------
+// Shown once the camera has settled on the item and nothing moves; hidden at once when the selection changes, a
+// level transition (or any tween) starts or the row is scrolled. Tap / click on it = activating the item.
+const callout = createCallout(stage, { avoid: [ui.hud, ui.prev, ui.next, document.getElementById('archive')], onActivate: () => inspect() });
+let calloutKey = '';
+const worldOf = (o, local) => {
+  o.updateWorldMatrix(true, false);
+  return local.clone().applyMatrix4(o.matrixWorld);
+};
+function selected() {
+  if (st.depth === 0) {
+    const g = week();
+    return { ...g.label, active: true, box: () => worldOf(g.shipper.root, g.shipper.box(false)), hit: () => g.shipper.root };
+  }
+  const p = pack();
+  const slot = st.depth >= 2 ? p.obj.slots?.[st.b] : null;
+  if (slot) {
+    const local = new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(...slot.dims));
+    return { ...boxLabel(boxById.get(slot.id)), active: st.depth === 2, box: () => slot.model?.bounds() ?? worldOf(slot.holder, local), hit: () => slot.holder };
+  }
+  const carton = () => p.obj.carton ?? p.obj;
+  return { ...p.label, active: st.depth === 1 || (!p.sealed && p.tw.value > 0.95), box: () => worldOf(p.root, carton().box(carton().t > 0.1)), hit: () => p.root };
+}
+function syncCallout(moving, settled) {
+  const key = `${st.depth}|${st.w}|${st.p}|${st.b}`;
+  if (moving || scrub !== null || key !== calloutKey) callout.hide();
+  if (callout.shown || moving || !settled || scrub !== null) return;
+  calloutKey = key;
+  callout.show(selected());
+}
+
 // ---------- per-frame: positions, camera ----------
 const tmpV = new THREE.Vector3();
 function placePack(p) {
@@ -703,7 +736,8 @@ stage.liftContent = () => focusBox();
 stage.loop((now) => {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
-  let busy = placeAll(now);
+  const moving = placeAll(now);
+  let busy = moving;
   if (DEBUG) {
     // ?debug=1: draw calls of the last frame and visible meshes per level (drilling in should cut both)
     let meshes = 0;
@@ -711,18 +745,22 @@ stage.loop((now) => {
     globalThis.__drops = { depth: st.depth, calls: stage.renderer.info.render.calls, triangles: stage.renderer.info.render.triangles, meshes };
   }
   if (busy && (st.depth >= 2 || fold)) syncSlider();
+  let settled = true;
   if (!free) {
     const pose = desiredPose();
     const a = 1 - Math.exp(-dt / 0.14);
     const lift = tmpV.set(0, lifted.position.y, 0);
     const target = pose.target.add(lift);
     const position = pose.position.add(lift);
-    if (camera.position.distanceTo(position) + controls.target.distanceTo(target) > 1e-3) {
+    const gap = camera.position.distanceTo(position) + controls.target.distanceTo(target);
+    if (gap > 1e-3) {
       camera.position.lerp(position, a);
       controls.target.lerp(target, a);
       busy = true;
     }
+    settled = gap < 0.01 * camera.position.distanceTo(controls.target);
   }
+  syncCallout(moving, settled);
   // the rest of the row fades into the paper
   const dist = camera.position.distanceTo(controls.target);
   scene.fog.near = dist * [1.6, 1.25, 1.05, 1.0][st.depth];

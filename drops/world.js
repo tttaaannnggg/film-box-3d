@@ -84,11 +84,26 @@ class PackItem {
     });
   }
 
-  get title() {
+  // date, plus the release's name unless it is the default "Release <date>"
+  get dayName() {
     const t = dayTitle(this.day.date);
-    if (this.sealed) return `${t} · sealed`;
-    const named = this.release.title && !/^Release \d{4}-\d{2}-\d{2}$/.test(this.release.title) ? ` · ${this.release.title}` : '';
-    return `${t}${named} · ${SKIN_NAMES[this.day.skin] ?? this.day.skin} pack`;
+    const named = this.release?.title && !/^Release \d{4}-\d{2}-\d{2}$/.test(this.release.title) ? ` · ${this.release.title}` : '';
+    return t + named;
+  }
+
+  get skinName() {
+    return `${SKIN_NAMES[this.day.skin] ?? this.day.skin} pack`;
+  }
+
+  get title() {
+    return this.sealed ? `${this.dayName} · sealed` : `${this.dayName} · ${this.skinName}`;
+  }
+
+  // floating label: date (+ name) / skin and box count; sealed: only the date
+  get label() {
+    if (this.sealed) return { title: this.dayName, line: 'sealed' };
+    const n = this.infos.length;
+    return { title: this.dayName, line: `${this.skinName} · ${n} box${n === 1 ? '' : 'es'}` };
   }
 
   // local bounds in the week group (at rest or wherever it currently is)
@@ -169,6 +184,14 @@ class WeekGroup {
 
   get title() {
     return `${this.week.id} · ${weekRange(this.week)}`;
+  }
+
+  // floating label: "Week of 14 Dec" (its Monday) / "6 packs"
+  get label() {
+    const d = new Date(`${this.week.days[0].date}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7);
+    const n = this.packs.length;
+    return { title: `Week of ${d.getUTCDate()} ${MONTH[d.getUTCMonth()]}`, line: `${n} pack${n === 1 ? '' : 's'}` };
   }
 
   // local bounds of shipper + packs at rest
