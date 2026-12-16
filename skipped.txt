@@ -1,1 +1,12 @@
 # id  reason   (items the daily batch could not fold into a box)
+00288_000  Gevaert: closed sheet-film box photographed from one side, not a dieline
+00030_001  Rollei Infrared: mislabelled outside scan, it is the inside print of 00030_000 (used there as its inside scan)
+00098_000  Agfa Autolith Repo: paper-wrapped sheet-film package photographed from one side, not a dieline
+00354_000  Impossible PX 600: torn open along the perforated tear strip, one side wall with its end flaps missing
+00450_000  Optik Oldschool OptiColour 200: foil bag, not a carton
+00398_000  Sharan: photo of a closed plastic case, not a dieline
+00031_001  Polaroid GridFilm: back half of the two-scan box 00031_000 (annotated there via "scans")
+00031_002  Polaroid GridFilm: mislabelled outside scan, it is the inside print of 00031_000 (used there as its inside scan)
+00031_003  Polaroid GridFilm: mislabelled outside scan, it is the inside print of 00031_001 (used in 00031_000 as its inside scan)
+00156_001  Polaroid Color SX-70: back half of the two-scan box 00156_000 (annotated there via "scans")
+00157_001  Polaroid Color 600 Round Frame: back half of the two-scan box 00157_000 (annotated there via "scans")

@@ -1,0 +1,22 @@
+{
+  "id": "00395_000",
+  "file": "00395_000.jpg",
+  "panels": [
+    {"id": "F", "rect": [684, 829, 3253, 3999], "role": "wall", "mask": false},
+    {"id": "spineL", "rect": [207, 829, 684, 3999], "role": "wall", "parent": "F", "hinge": "left", "mask": false},
+    {"id": "spineR", "rect": [3253, 829, 3730, 3999], "role": "wall", "parent": "F", "hinge": "right", "mask": false},
+    {"id": "back", "rect": [3730, 829, 6300, 3999], "role": "wall", "parent": "spineR", "hinge": "right", "mask": false},
+    {"id": "F_top", "rect": [684, 394, 3253, 829], "role": "cap", "parent": "F", "hinge": "top", "mask": false},
+    {"id": "F_bot", "rect": [684, 3999, 3253, 4434], "role": "cap", "parent": "F", "hinge": "bottom", "mask": false},
+    {"id": "back_top", "rect": [3730, 435, 6300, 829], "role": "cap", "parent": "back", "hinge": "top", "layer": 1, "mask": false},
+    {"id": "back_bot", "rect": [3730, 3999, 6300, 4393], "role": "cap", "parent": "back", "hinge": "bottom", "layer": 1, "mask": false},
+    {"id": "spineL_top", "rect": [207, 460, 684, 829], "role": "dust", "parent": "spineL", "hinge": "top", "mask": false,
+     "poly": [[207, 829], [290, 460], [560, 460], [684, 829]]},
+    {"id": "spineL_bot", "rect": [207, 3999, 684, 4390], "role": "dust", "parent": "spineL", "hinge": "bottom", "mask": false,
+     "poly": [[207, 3999], [250, 4390], [620, 4390], [684, 3999]]},
+    {"id": "spineR_top", "rect": [3253, 477, 3730, 829], "role": "dust", "parent": "spineR", "hinge": "top", "mask": false,
+     "poly": [[3274, 829], [3357, 477], [3647, 477], [3730, 829]]},
+    {"id": "spineR_bot", "rect": [3253, 3999, 3730, 4380], "role": "dust", "parent": "spineR", "hinge": "bottom", "mask": false,
+     "poly": [[3274, 3999], [3320, 4380], [3690, 4380], [3730, 3999]]}
+  ]
+}

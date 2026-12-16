@@ -201,6 +201,39 @@ instructions, hang-tab backs etc. It is a mirror image of the outside scan at an
   result next to the points (re-running refits from the points).
 - `"inside": false` disables it (prep removes a stale `assets/<id>_in.webp`; the viewer falls back to plain card).
 - `tools/inside.py --overlay-only <id>` redraws the overlay from the stored transform.
+- Multi-scan boxes (below): `"inside": {"files": [{"file": ..., ...}, {"file": ..., ...}]}`, one entry per outside scan
+  with its own transform (or `points`) in that outside scan's own deskewed frame. Defaults to the item's
+  `film_box_inside` rows in CSV order; overlays go to `shots/inside_<id>_<n>.jpg`. Each inside scan is kept to its
+  outside scan's part of the atlas; outside-card parts an inside scan doesn't cover get its median card colour.
+
+### Two-scan boxes (`"scans"`)
+
+Big cartons (Polaroid instant film) are often scanned in two halves, e.g. front half in `00156_000.jpg`, back half in
+`00156_001.jpg`. One annotation (named after the first scan) covers both:
+
+```json
+{
+  "id": "00156_000", "scans": ["00156_000.jpg", "00156_001.jpg"], "rotate": [-0.15, 180],
+  "panels": [
+    {"id": "F", "rect": [565, 1177, 3595, 4955], "role": "wall"},
+    {"id": "B", "scan": 1, "rect": [637, 0, 3719, 559], "role": "wall", "parent": "F", "hinge": "bottom", "detached": true},
+    {"id": "K", "scan": 1, "rect": [637, 559, 3719, 4465], "role": "wall", "parent": "B", "hinge": "bottom"}
+  ]
+}
+```
+
+- `scans` replaces `file`; `rotate` may be a list (one deskew per scan; 180 turns a half scanned upside down so the
+  strip continues the same way as in the first scan).
+- `scan` (default 0): which scan the panel's `rect`/`poly` refer to, in that scan's own pixels after its `rotate`.
+- A panel on another scan than its parent must be `detached` (its span can't come from the other scan); panels
+  hanging off a parent on the same scan behave as usual.
+- prep background-masks each scan on its own, packs them into one atlas (side by side or stacked, whichever has
+  less area, 64 px apart) and writes the usual `assets/<id>.webp` / `_thumb` / `_in` and boxes.json entry (plus
+  `"scans"`), so the viewer needs nothing new. Each scan keeps single-scan resolution (2560 px on its long side),
+  with the atlas capped at 4096 px.
+- overlay.py draws the atlas with every panel; inside.py fits one inside scan per outside scan (see above);
+  detect.py stays single-scan (run it on each scan for a starting grid, then merge by hand).
+- If both halves are cut at the shared fold (a few px of a wall missing), keep it: wall snapping evens out the sizes.
 
 ## Adding a box
 

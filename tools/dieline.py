@@ -16,6 +16,7 @@ HINGES = ("top", "bottom", "left", "right")
 DEFAULT_LAYER = {"wall": 0, "cap": 0, "hanger": 0, "dust": 2, "tuck": 1, "glue": 1}
 
 WORK_LONG = 1400  # flood-fill working resolution
+ATLAS_GAP = 64   # px between the scans of a multi-scan box in its atlas (keeps texture filtering apart)
 GRAD_T = 7        # 3x3 morphological gradient above this = edge (barrier)
 SAT_T = 40        # background is grey: HSV saturation below this
 VAL_T = 165       # ... and bright: HSV value above this
@@ -72,13 +73,75 @@ def set_key(box_id, key, value):
         f.write(text)
 
 
+def scan_files(box):
+    """Scan file names of the box: `scans` (dieline split across several scans) or the single `file`."""
+    return box.get("scans") or [box.get("file", box["id"] + ".jpg")]
+
+
+def _deskew(im, rot):
+    return im.rotate(rot, Image.BICUBIC, fillcolor=bed_colour(im)) if rot else im
+
+
 def open_scan(box, scans):
-    """Scan as RGB, deskewed by the box's `rotate` (degrees, counter-clockwise) if set."""
-    im = Image.open(os.path.join(scans, box.get("file", box["id"] + ".jpg"))).convert("RGB")
+    """Scan as RGB, deskewed by the box's `rotate` (degrees, counter-clockwise) if set. Single-scan boxes only
+    (multi-scan: open_atlas)."""
+    files = scan_files(box)
+    assert len(files) == 1, f"{box['id']}: multi-scan box, use open_atlas"
+    return _deskew(Image.open(os.path.join(scans, files[0])).convert("RGB"), box.get("rotate", 0))
+
+
+def open_scans(box, scans):
+    """All scans of the box as RGB, each deskewed by its own `rotate` (a list for multi-scan boxes)."""
+    files = scan_files(box)
     rot = box.get("rotate", 0)
-    if rot:
-        im = im.rotate(rot, Image.BICUBIC, fillcolor=bed_colour(im))
-    return im
+    rots = rot if isinstance(rot, list) else [rot] * len(files)
+    assert len(rots) == len(files), f"{box['id']}: rotate needs one angle per scan"
+    return [_deskew(Image.open(os.path.join(scans, f)).convert("RGB"), r) for f, r in zip(files, rots)]
+
+
+def atlas_layout(sizes):
+    """Pack scan sizes side by side or stacked (whichever atlas has less area), ATLAS_GAP px apart.
+    Returns (atlas size, [(x, y) offset per scan]); a single scan sits at (0, 0) in its own size."""
+    if len(sizes) == 1:
+        return tuple(sizes[0]), [(0, 0)]
+    gap = ATLAS_GAP * (len(sizes) - 1)
+    row = (sum(w for w, _ in sizes) + gap, max(h for _, h in sizes))
+    col = (max(w for w, _ in sizes), sum(h for _, h in sizes) + gap)
+    horizontal = row[0] * row[1] <= col[0] * col[1]
+    offsets, pos = [], 0
+    for w, h in sizes:
+        offsets.append((pos, 0) if horizontal else (0, pos))
+        pos += (w if horizontal else h) + ATLAS_GAP
+    return (row if horizontal else col), offsets
+
+
+def open_atlas(box, scans):
+    """(atlas RGB, [deskewed scan RGB], [offset per scan]). Single-scan boxes: the atlas is the scan itself."""
+    ims = open_scans(box, scans)
+    size, offsets = atlas_layout([im.size for im in ims])
+    if len(ims) == 1:
+        return ims[0], ims, offsets
+    atlas = Image.new("RGB", size, bed_colour(ims[0]))
+    for im, off in zip(ims, offsets):
+        atlas.paste(im, off)
+    return atlas, ims, offsets
+
+
+def shift(p, dx, dy):
+    """Copy of panel p with rect/poly moved by (dx, dy)."""
+    q = dict(p)
+    if q.get("rect"):
+        x0, y0, x1, y1 = q["rect"]
+        q["rect"] = [x0 + dx, y0 + dy, x1 + dx, y1 + dy]
+    if q.get("poly"):
+        q["poly"] = [[x + dx, y + dy] for x, y in q["poly"]]
+    return q
+
+
+def scan_panels(panels, i, offsets):
+    """The normalized (atlas-frame) panels lying on scan i, moved back into that scan's own frame."""
+    ox, oy = offsets[i]
+    return [shift(p, -ox, -oy) for p in panels if p.get("scan", 0) == i]
 
 
 def bed_colour(im):
@@ -92,12 +155,21 @@ def _bbox(pts):
     return [min(xs), min(ys), max(xs), max(ys)]
 
 
-def normalize(box):
+def normalize(box, offsets=None):
     """Validate the panel tree and fill defaults. Returns new panel dicts with: id, parent, hinge, role,
-    rect (child's span along its hinge forced to the parent's), poly (or None), fold (deg), layer, hull, snap."""
+    rect (child's span along its hinge forced to the parent's), poly (or None), fold (deg), layer, hull, snap.
+    Multi-scan boxes need `offsets` (open_atlas/atlas_layout): each panel's rect/poly move from its scan's own
+    frame (`scan`, default 0) into the atlas frame; a child on another scan than its parent must be `detached`."""
+    n = len(scan_files(box))
+    assert n == 1 or offsets, f"{box['id']}: multi-scan box needs the atlas offsets"
     out, by_id = [], {}
     for raw in box["panels"]:
         p = dict(raw)
+        if n > 1:
+            assert 0 <= p.get("scan", 0) < n, f"{box['id']}/{p['id']}: scan index"
+            if "rect" not in p:
+                p["rect"] = _bbox(p["poly"])
+            p = shift(p, *offsets[p.get("scan", 0)])
         pid = p["id"]
         assert pid not in by_id, f"{box['id']}: duplicate panel {pid}"
         role = p.setdefault("role", "wall")
@@ -117,6 +189,8 @@ def normalize(box):
             px0, py0, px1, py1 = by_id[parent]["rect"]
             if p.get("detached"):  # separate piece placed on this hinge: keeps its own rect (span length must match)
                 pass
+            elif p.get("scan", 0) != by_id[parent].get("scan", 0):
+                raise AssertionError(f"{box['id']}/{pid}: hangs off a panel on another scan, needs detached")
             elif p["hinge"] in ("top", "bottom"):
                 p["rect"] = [px0, y0, px1, y1]
             else:
