@@ -10,3 +10,4 @@
 00031_003  Polaroid GridFilm: mislabelled outside scan, it is the inside print of 00031_001 (used in 00031_000 as its inside scan)
 00156_001  Polaroid Color SX-70: back half of the two-scan box 00156_000 (annotated there via "scans")
 00157_001  Polaroid Color 600 Round Frame: back half of the two-scan box 00157_000 (annotated there via "scans")
+00173_000  Konica Color II: 35mm bulk-film tin (lid photographed), not a carton
