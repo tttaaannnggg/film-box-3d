@@ -30,6 +30,7 @@ Infrared 750nm (`00036_000`).
 | `router.js` | shared by both pages: views (screen states) and the router (URL <-> view, history, transitions) |
 | `label.js` | shared by both pages: the labeller, floating labels for any item (anchored in 3D, leader line to a dot on it, placed clear of the screen edges, the item and the controls) |
 | `drops/` | drops page: `drops.js` (router + per-frame loop), `views/` (timeline, shipment, pack, box), `scene.js` (tweens, posing, loaders, residency), `ui.js` (controls, input), `world.js` (timeline, shipments, packs), `release.js` (procedural cartons, skins), `path.js` (collision-free paths + staggering), `collide.js` (`?debug=collide` check), `schedule.js` + `schedule.json` (weeks) |
+| `docs/architecture.md` | how the pages are put together: views, router, items, labeller, loaders, animation paths; adding a view or an item kind |
 | `archive_database.csv` | archive metadata (brand, product, format, ISO, expiry, contributor) |
 
 `assets/` holds the processed box textures the viewer loads (committed so GitHub Pages can serve them); `shots/` is gitignored. See the disclaimer below.
