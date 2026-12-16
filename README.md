@@ -52,7 +52,9 @@ a plain card colour inside. Failed or stalled texture loads (20 s) are retried w
 so a box never stays a wireframe. The picker is paginated (48 cards at a time as you scroll) and a thumbnail is
 requested only when its card scrolls into view. With `prefers-reduced-motion` the wireframe is static and the
 faces simply fade in. The URL tracks
-`box`, `fold`, `az`, `el`, so any view can be shared. On narrow screens the controls move to a bottom
+`box`, `fold`, `az`, `el`, so any view can be shared. Without `?box=` the page opens on a random dropped box (not
+the one shown last time) and writes it into the URL, so a reload keeps it; the die next to the picker loads another
+random one (never the same twice in a row). On narrow screens the controls move to a bottom
 sheet and the box is framed above it. The camera orbits all the way underneath: below ~5° elevation the model
 floats up off the ground (its shadow fades) so you can look at its bottom; `el` may be negative (`el=-60`
 starts lifted). The scene renders on demand, only when something changes (or a box is loading). The camera's

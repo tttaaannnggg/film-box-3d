@@ -7,10 +7,12 @@ import { dropped } from './drop-clock.js';
 const params = new URLSearchParams(location.search);
 const num = (k, d) => (params.has(k) && Number.isFinite(+params.get(k)) ? +params.get(k) : d);
 const PLAY_SECONDS = 4.5;
+const LAST_BOX = 'fb3d-last-box'; // localStorage: the box shown last (a random landing picks another one)
 
 const ui = {
   bar: document.getElementById('bar'),
   pick: document.getElementById('pick'),
+  shuffle: document.getElementById('shuffle'),
   picker: document.getElementById('picker'),
   q: document.getElementById('q'),
   grid: document.getElementById('grid'),
@@ -106,6 +108,9 @@ async function loadBox(info, fold, az, elev) {
   stage.setShadowFocus(s.center.setY(0), Math.max(4, s.radius * 1.5)); // big boxes: the whole shadow
   stage.syncLift(true);
   syncUrl();
+  try {
+    localStorage.setItem(LAST_BOX, info.id);
+  } catch {} // storage blocked: nothing remembered
   orbited = 0;
   showLabel();
   const m = model;
@@ -209,6 +214,10 @@ function closePicker() {
   ui.picker.hidden = true;
 }
 ui.pick.addEventListener('click', openPicker);
+ui.shuffle.addEventListener('click', () => {
+  closePicker();
+  loadBox(randomBox(), 1, 35, 22);
+});
 ui.close.addEventListener('click', closePicker);
 addEventListener('keydown', (e) => e.key === 'Escape' && closePicker());
 ui.q.addEventListener('input', filter);
@@ -216,6 +225,17 @@ ui.q.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') ui.grid.querySelector('button')?.click();
 });
 
-const initial = boxes.find((b) => b.id === params.get('box')) ?? boxes[0];
+// A random dropped box, never the one shown last (on a bare landing: the one shown last time, if remembered). The
+// URL then names it (syncUrl), so a reload or a shared link keeps it.
+function randomBox() {
+  let last = model?.info.id;
+  try {
+    last ??= localStorage.getItem(LAST_BOX);
+  } catch {} // storage blocked: any box
+  const pool = boxes.length > 1 ? boxes.filter((b) => b.id !== last) : boxes;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+const initial = params.has('box') ? boxes.find((b) => b.id === params.get('box')) ?? boxes[0] : randomBox();
 const fold0 = clamp01(num('fold', 1));
 await loadBox(initial, fold0, num('az', 35), num('el', 60 - 38 * fold0)); // look down more on a flat dieline
