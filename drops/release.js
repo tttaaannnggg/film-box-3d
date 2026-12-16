@@ -1,12 +1,12 @@
 // Release packs: a procedural corrugated shipping carton (regular slotted container) holding one night's
 // film boxes. `open` 0..1 drives the whole sequence: the tape splits, the four top flaps swing open, then the
-// film boxes rise out and fan out into a display in front of the carton, fronts towards +z.
+// film boxes come out one by one and stand in rows in front of the carton, fronts towards +z.
 import * as THREE from 'three';
+import { inOut, liftPath, stagger } from './path.js';
 
 const deg = THREE.MathUtils.degToRad;
 const clamp01 = (t) => Math.min(1, Math.max(0, t));
 const smooth = (t) => t * t * (3 - 2 * t);
-const inOut = (t) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
 const outBack = (t, s = 1.6) => 1 + (s + 1) * (t - 1) ** 3 + s * (t - 1) ** 2;
 const stage = (t, a, b) => clamp01((t - a) / (b - a));
 
@@ -15,6 +15,13 @@ const GAP = 0.035;       // between packed film boxes
 const CLEAR = 0.05;      // film boxes to carton walls / lid
 const FLUTE = 0.15;      // corrugation pitch
 const PPU = 150;         // board texture px per world unit
+const OPEN = 0.43;       // setOpen: the flaps are all the way open from here
+const OUT = 0.34;        // ... and past upright from here: the first film box starts rising (inside the carton)
+const CLEARANCE = 0.25;  // film boxes on their way out keep this far from the open flaps (bounding boxes)
+const CORNER = 0.4;      // corner radius of their paths
+const ROW_GAP = 1.2;     // between the carton's front edge and the first row of film boxes taken out
+const TOUCH = 0.005;     // touching (packed side by side) is not meeting
+const plans = new Map(); // release -> film box paths and start times (ReleasePack.plan)
 
 // Carton skins: board colour + fibre noise, print inks, tape, cut edge. The inside of the board is plain kraft
 // in every skin (only the outer liner is coloured/printed); the thermal label stays white.
@@ -905,11 +912,11 @@ export function packLayout(dims) {
 }
 
 // Contents taken out: standing on the ground in front of the carton, fronts to +z, spaced out in release order;
-// rows of at most 7, each further row nearer the viewer. z0: front edge of the carton.
+// rows of at most 7, each further row nearer the viewer. z0: the first row's back edge is ROW_GAP in front of it.
 export function rowLayout(dims, z0, perRow = 7) {
   const GX = 0.45, GZ = 0.9;
   const out = [];
-  let z = z0 + 1.2;
+  let z = z0 + ROW_GAP;
   for (let r = 0; r * perRow < dims.length; r++) {
     const ids = dims.map((d, i) => i).slice(r * perRow, (r + 1) * perRow);
     const depth = Math.max(...ids.map((i) => dims[i][2]));
@@ -1038,6 +1045,10 @@ export class Carton {
     const [floorO, floorI] = board(W, D, {}, 'x');
     const floor = slab([W, T, D], 1, -1, floorO, floorI, edge);
     floor.position.set(0, T / 2, 0);
+    front.name = 'front';
+    back.name = 'back';
+    [sides[0].name, sides[1].name] = ['right', 'left'];
+    floor.name = 'floor';
     this.root.add(front, back, ...sides, floor);
 
     // top flaps: pivot on the wall's outer top edge, slab lying inwards in the closed pose
@@ -1048,6 +1059,7 @@ export class Carton {
       pivot.position.copy(pivotPos);
       const [o, i] = board(size[0], size[2], {}, axis === 'x' ? 'x' : 'y', 'lid');
       const m = slab(size, 1, 1, o, i, edge);
+      m.name = `flap ${axis === 'x' ? (sign > 0 ? 'front' : 'back') : sign < 0 ? 'right' : 'left'}`;
       m.position.copy(offset);
       pivot.add(m);
       this.root.add(pivot);
@@ -1202,13 +1214,21 @@ export class ReleasePack {
     });
     this.root = this.carton.root;
     this.size = this.carton.size;
-    const { top, Z } = this.size;
+    const { Z } = this.size;
 
-    // film box slots: packed pose (lying print-up, snug) and taken-out pose (standing in a row in front)
+    // the open carton's flaps: what a film box taken out has to clear, and how far the front one leans out
+    this.carton.setOpen(OPEN);
+    this.root.updateMatrixWorld(true);
+    const flaps = new THREE.Box3();
+    for (const f of this.carton.flaps) flaps.expandByObject(f.pivot);
+    this.carton.setOpen(0);
+    this.clearY = flaps.max.y + CLEARANCE + CORNER; // film boxes travel with their bottoms above this
+
+    // film box slots: packed pose (lying print-up, snug) and taken-out pose (standing in a row in front, clear of
+    // the open front flap)
     const lie = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
-    const fan = rowLayout(dims, Z);
-    const order = [...pack.placed].sort((a, b) => b.y - a.y || b.z - a.z || a.x - b.x).map((p) => p.i); // top layer leaves first
-    const spread = n > 1 ? 0.3 / (n - 1) : 0;
+    const fan = rowLayout(dims, Math.max(Z, flaps.max.z + CLEARANCE - ROW_GAP));
+    this.order = [...pack.placed].sort((a, b) => b.y - a.y || b.z - a.z || a.x - b.x).map((p) => p.i); // top layer leaves first
     this.slots = [];
     for (const p of pack.placed) {
       const holder = new THREE.Group();
@@ -1217,12 +1237,54 @@ export class ReleasePack {
       this.slots[p.i] = {
         id: items[p.i].id, holder, dims: dims[p.i], model: null,
         from: new THREE.Vector3(p.x, T + p.y, p.z), fromQ: yaw.multiply(lie),
-        to: fan[p.i].pos, toQ: fan[p.i].quat,
-        t0: 0.36 + order.indexOf(p.i) * spread, k: 0,
+        to: fan[p.i].pos, toQ: fan[p.i].quat, k: 0,
       };
     }
-    this.liftY = top + 2 * T + 0.5;
+    // an inspected film box comes forward out of its row into a lane in front of the whole display
+    this.laneZ = Math.max(...this.slots.map((s) => s.to.z + s.dims[2] / 2)) + 0.6;
     this.setOpen(0);
+  }
+
+  // Taking the film boxes out (top layer first): each goes straight up until it clears the open flaps, turns upright
+  // on its way across and comes straight down onto its spot in the row; each starts as soon as it can't meet one
+  // that went before (or one still in the carton). Planned on first use, the same for every carton of a release.
+  plan() {
+    if (this.planned) return;
+    this.planned = true;
+    const key = `${this.release.id}|${this.items.map((it) => it.id)}`;
+    let p = plans.get(key);
+    if (!p) {
+      const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), size = new THREE.Vector3();
+      const zero = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+      const paths = this.slots.map((s) => {
+        // highest the box reaches below its centre while it turns upright: its centre travels that far above clearY
+        let hy = 0;
+        for (let i = 0; i <= 16; i++) {
+          m.makeRotationFromQuaternion(q.slerpQuaternions(s.fromQ, s.toQ, i / 16));
+          const r = m.elements;
+          hy = Math.max(hy, (Math.abs(r[1]) * s.dims[0] + Math.abs(r[5]) * s.dims[1] + Math.abs(r[9]) * s.dims[2]) / 2);
+        }
+        return liftPath(s.from, s.to, this.clearY + hy, CORNER);
+      });
+      const starts = stagger(this.order, this.slots.map(() => 1), (i, k, b) => {
+        const s = this.slots[i];
+        this.pose(s, paths[i], k, v, q);
+        b.setFromCenterAndSize(zero, size.fromArray(s.dims).addScalar(-2 * TOUCH)).applyMatrix4(m.compose(v, q, one));
+      }, { gap: 0.05, step: 0.02 });
+      // the first one starts once the flaps are past upright, the last one lands at t = 1
+      const span = (1 - OUT) / (Math.max(...starts) + 1);
+      p = { paths, t0: starts.map((u) => OUT + u * span), span };
+      plans.set(key, p);
+    }
+    this.slots.forEach((s, i) => Object.assign(s, { path: p.paths[i], t0: p.t0[i], t1: p.t0[i] + p.span }));
+  }
+
+  // position and orientation of a film box at progress k along its path
+  pose(s, path, k, pos, quat) {
+    const d = inOut(k) * path.length;
+    path.at(d, pos);
+    const [a, b] = path.marks;
+    return quat.slerpQuaternions(s.fromQ, s.toQ, smooth(stage(d, a, b)));
   }
 
   // a loaded film box model (fold 1); its bounds are centred on the slot's holder
@@ -1250,21 +1312,13 @@ export class ReleasePack {
   setOpen(t) {
     this.t = t;
     this.carton.setOpen(t);
-    // film boxes: one by one, straight up out of the carton, over and down onto their spot in the row
-    const tmp = new THREE.Vector3();
+    if (t > 0) this.plan();
     for (const s of this.slots) {
-      const k = stage(t, s.t0, s.t0 + 0.34);
-      s.k = k;
-      const e = inOut(k);
-      const p0 = s.from;
-      const p1 = tmp.set(p0.x, this.liftY + s.dims[1] / 2, p0.z);
-      const p3 = s.to;
-      const p2 = new THREE.Vector3(p3.x, p3.y + 1.2, p3.z);
-      const u = 1 - e;
-      s.holder.position.set(0, 0, 0)
-        .addScaledVector(p0, u * u * u).addScaledVector(p1, 3 * u * u * e)
-        .addScaledVector(p2, 3 * u * e * e).addScaledVector(p3, e * e * e);
-      s.holder.quaternion.slerpQuaternions(s.fromQ, s.toQ, smooth(stage(k, 0.12, 0.85)));
+      s.k = this.planned ? stage(t, s.t0, s.t1) : 0;
+      if (s.k === 0) {
+        s.holder.position.copy(s.from);
+        s.holder.quaternion.copy(s.fromQ);
+      } else this.pose(s, s.path, s.k, s.holder.position, s.holder.quaternion);
     }
   }
 

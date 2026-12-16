@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { BoxModel, clamp01, createStage, textureUrl } from '../viewer.js';
 import { boxLabel, createCallout } from '../callout.js';
 import { makeSchedule } from './schedule.js';
-import { dropped, isFake, now } from '../drop-clock.js';
+import { dropped, isFake, isPreview, now } from '../drop-clock.js';
 import { FAR_RES, World } from './world.js';
 
 const params = new URLSearchParams(location.search);
@@ -14,7 +14,13 @@ const PACK_SECONDS = 3.2;  // bring a pack forward (0..0.15) + open it (0.15..1)
 const FOLD_SECONDS = 4.5;
 const OFF_MS = 750;    // things leaving / re-entering the stage when the level changes
 const OFF_DIST = 34;   // how far they glide out of frame
+const LID_MS = 450;    // a shipper's flaps opening / closing
+const LANE_MS = 600;   // an inspected film box coming forward out of its row into the lane in front / going back
+const LANE_DELAY = 220; // ... once the boxes in front of it have slid far enough out of the way
+const FOLD_BACK_MS = 500; // refolding an unfolded film box before it goes back (from flat)
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)');
 const DEBUG = params.get('debug') === '1';
+const COLLIDE = params.get('debug') === 'collide' && isPreview ? await import('./collide.js') : null;
 const smooth = (t) => t * t * (3 - 2 * t);
 const stageT = (t, a, b) => clamp01((t - a) / (b - a));
 
@@ -47,6 +53,7 @@ setInterval(() => {
 const world = new World(schedule, boxById, { aniso: stage.aniso });
 lifted.add(world.root);
 const weeks = world.weeks;
+if (COLLIDE) globalThis.__dropsWorld = world; // for checking paths from the console
 
 // ---------- tweens ----------
 class Tween {
@@ -274,31 +281,34 @@ function residency() {
 }
 setInterval(residency, 1000);
 
-// move to state `s` ({ depth, w, p, b, t?, fold? }); immediate: no animation (deep links, media frames)
+// move to state `s` ({ depth, w, p, b, t?, fold? }); immediate: no animation (deep links, media frames); with
+// prefers-reduced-motion things are put in place at once too (the camera still glides)
 function apply(s, { push = false, immediate = false } = {}) {
   const prevPack = st.depth >= 2 ? pack() : null;
+  const prevDepth = st.depth, prevB = st.b;
+  const still = immediate || REDUCED.matches;
   callout.hide();
   Object.assign(st, { depth: s.depth, w: s.w, p: s.p, b: s.b });
   scrub = null;
   free = false;
-  // media frames (`t`): one value scrubs the daily unload: lid (0-0.1), the pack out (0.06-0.28), bring forward + open
+  // media frames (`t`): one value scrubs the daily unload: lid (0-0.1), the pack out (0.1-0.28), bring forward + open
   const t = s.t ?? null;
   for (const [wi, g] of weeks.entries()) {
     const open = st.depth >= 1 && wi === st.w;
-    const n = g.packs.length;
     if (t !== null && open) g.tw.set(stageT(t, 0, 0.1), 0, true);
-    else g.tw.set(open ? 1 : 0, 450, immediate, open ? 0 : n * 80 + 450); // closes after the packs are back in
+    else g.tw.set(open ? 1 : 0, LID_MS, still, open ? 0 : g.outMs + 100); // closes after the packs are back in
     for (const p of g.packs) {
       const on = st.depth >= 2 && p === pack();
-      // inspecting the shipper takes all its packs out one by one; replaying a day's unload only takes that one
+      // inspecting the shipper takes all its packs out one by one, once its flaps are open; they go back in the
+      // reverse order; replaying a day's unload only takes that one
       const outTo = open ? (s.replay && !on ? p.out.to : 1) : 0;
-      if (t !== null && on) p.out.set(stageT(t, 0.06, 0.28), 0, true);
-      else if (p.out.to !== outTo || immediate) p.out.set(outTo, 550, immediate, outTo ? 300 + p.i * 110 : (n - 1 - p.i) * 80);
+      if (t !== null && on) p.out.set(stageT(t, 0.1, 0.28), 0, true);
+      else if (p.out.to !== outTo || immediate) p.out.set(outTo, p.outMs, still, outTo ? LID_MS + p.outStart : g.outMs - p.outStart - p.outMs);
       const to = on ? (t !== null ? stageT(t, 0.28, 1) : packTarget(p)) : 0;
       if (p.tw.to === to && !immediate && t === null) continue;
       const dist = Math.abs(to - p.tw.value);
       const outLeft = p.out.to === 1 ? Math.max(0, p.out.start + p.out.dur - performance.now()) : 0;
-      p.tw.set(to, (on ? PACK_SECONDS : PACK_SECONDS * 0.35) * 1000 * dist, immediate || (on && t !== null), on ? outLeft + 100 : 0);
+      p.tw.set(to, (on ? PACK_SECONDS : PACK_SECONDS * 0.35) * 1000 * dist, still || (on && t !== null), on ? outLeft + 100 : 0);
     }
   }
   const p = st.depth >= 2 ? pack() : null;
@@ -306,22 +316,30 @@ function apply(s, { push = false, immediate = false } = {}) {
     sharpen(p);
     if (!p.sealed) loadPackModels(p);
   }
-  // film box inspected: brought out of the display, full-resolution textures, fold slider; put back = refolded
+  // Film box inspected: brought out of its row into the lane in front of the display once its siblings have slid
+  // out of the way; full-resolution textures, fold slider. Put back: refolded first, then back into its row, its
+  // siblings sliding back in after it. Browsing at this level: the inspected box slides out along the lane while
+  // the next one, brought into the lane out of sight, slides in behind it (out of sight, the first goes back in).
   if (fold && (st.depth !== 3 || fold.slot !== st.b || fold.pack !== p)) fold = null;
+  let backIn = 0; // when what left the stage for the inspected film box comes back
   for (const h of held) {
     if (st.depth === 3 && h.slot === st.b && h.pack === p) continue;
     if (h.k.to !== 0) putBack(h);
-    h.k.set(0, 500, immediate);
-    h.tw.set(1, 500, immediate);
+    if (st.depth === 3 && h.pack === p) continue;
+    const refold = FOLD_BACK_MS * (1 - h.tw.value);
+    h.tw.set(1, refold, still);
+    h.k.set(0, LANE_MS, still, refold);
+    backIn = Math.max(backIn, refold + LANE_DELAY + LANE_MS - OFF_MS);
   }
   if (st.depth === 3 && !fold) {
     fold = held.find((x) => x.pack === p && x.slot === st.b) ?? { pack: p, slot: st.b, k: new Tween(0), tw: new Tween(1) };
     if (!held.includes(fold)) held.push(fold);
-    fold.k.set(1, 600, immediate);
+    const hidden = prevDepth === 3 && p.slotOn?.[st.b].value === 0;
+    fold.k.set(1, LANE_MS, still || hidden, LANE_DELAY);
     if (s.fold !== null && s.fold !== undefined) fold.tw.set(s.fold, 0, true);
     loadFullBox(p, st.b, fold.tw.value);
   }
-  setStage(immediate);
+  setStage(still, backIn, prevDepth === 3 && prevPack === p ? prevB : -1);
   if (t !== null && st.depth >= 2) {
     // media frames: the shipper and the other packs stay while this pack comes out, then leave the stage
     const away = 1 - stageT(t, 0.28, 0.42);
@@ -334,25 +352,57 @@ function apply(s, { push = false, immediate = false } = {}) {
   if (push) history.pushState(null, '', url);
   else history.replaceState(history.state, '', url);
   if (immediate) snapCamera(s);
+  else checkCollisions(url);
   stage.invalidate();
+}
+
+// ?debug=collide: sample the animation that was just started for things passing through each other (the page
+// jumps to its end)
+function checkCollisions(name) {
+  if (!COLLIDE) return;
+  const t0 = performance.now();
+  let t1 = t0;
+  const end = (tw) => (t1 = Math.max(t1, tw.start + tw.dur));
+  for (const g of weeks) {
+    [g.tw, g.on, g.shipOn].forEach(end);
+    for (const p of g.packs) [p.out, p.tw, p.on, p.cartonOn, ...(p.slotOn ?? [])].forEach(end);
+  }
+  for (const h of held) [h.k, h.tw].forEach(end);
+  COLLIDE.run(name, weeks, placeAll, t0, t1);
 }
 
 // Only the current level is on stage: the timeline (all shippers) / one shipper and its packs / one pack and its
 // film-box row / one film box. Everything else glides out of frame and is de-rendered (visible = false: no draw
-// calls, no shadows, no picking) until you step back, when it glides back to exactly where it was.
-function setStage(immediate) {
-  const tween = (tw, on) => (tw.to !== (on ? 1 : 0) || immediate) && tw.set(on ? 1 : 0, OFF_MS, immediate);
+// calls, no shadows, no picking) until you step back, when it glides back to exactly where it was. Packs and film
+// boxes leave sideways, away from the one being inspected, and come back from the same side; browsing film boxes,
+// the next one comes in from the side away from the one before (prevB), and the ones out of sight move over to the
+// side away from it. backIn (ms): the carton and film boxes coming back after an inspected film box wait until it
+// is back in its row.
+function setStage(immediate, backIn = 0, prevB = -1) {
+  const tween = (tw, on, delay = 0) => {
+    if (tw.to === (on ? 1 : 0) && !immediate) return false;
+    tw.set(on ? 1 : 0, OFF_MS, immediate, on ? delay : 0);
+    return !on;
+  };
   for (const [wi, g] of weeks.entries()) {
     const here = wi === st.w;
     tween(g.on, st.depth === 0 || here);
     tween(g.shipOn, !here || st.depth <= 1);
     for (const p of g.packs) {
       const focused = here && st.depth >= 2 && p === pack();
-      tween(p.on, !here || st.depth <= 1 || focused);
-      tween(p.cartonOn, !focused || st.depth <= 2);
+      if (tween(p.on, !here || st.depth <= 1 || focused)) p.awayDir = Math.sign(p.row.x - pack().row.x) || 1;
+      tween(p.cartonOn, !focused || st.depth <= 2, backIn);
       if (!p.obj.slots) continue;
-      p.slotOn ??= p.obj.slots.map(() => new Tween(1));
-      p.slotOn.forEach((tw, i) => tween(tw, !focused || st.depth <= 2 || i === st.b));
+      const slots = p.obj.slots;
+      const side = (i, j) => Math.sign(slots[i].to.x - slots[j].to.x) || (i < j ? -1 : 1);
+      p.slotOn ??= slots.map(() => new Tween(1));
+      p.slotSide ??= slots.map(() => 1);
+      p.slotOn.forEach((tw, i) => {
+        const leaving = tween(tw, !focused || st.depth <= 2 || i === st.b, backIn);
+        if (!focused || st.depth !== 3 || !(leaving || tw.value === 0)) return;
+        if (i !== st.b) p.slotSide[i] = side(i, st.b);
+        else if (prevB >= 0 && prevB !== i) p.slotSide[i] = side(i, prevB);
+      });
     }
   }
 }
@@ -442,6 +492,7 @@ ui.play.addEventListener('click', () => {
     const p = pack();
     const to = p.tw.value > 0.5 ? 0.3 : 1;
     p.tw.set(to, PACK_SECONDS * 1000 * Math.abs(to - p.tw.value));
+    checkCollisions(`play ${urlFor()}`);
   }
 });
 ui.up.addEventListener('click', back);
@@ -561,40 +612,37 @@ const tmpV = new THREE.Vector3();
 function placePack(p) {
   const s = p.tw.value;
   const o = p.out.value;
-  const k = smooth(stageT(s, 0, 0.15));
   const g = p.group;
-  // out of the shipper: straight up over the walls, across, down onto its spot in the row
-  const peak = g.shipper.size.H + 0.15;
-  const pos = p.slot.clone().lerp(p.row, smooth(stageT(o, 0.3, 0.85)));
-  pos.y = p.slot.y + peak * smooth(stageT(o, 0, 0.4)) - (p.slot.y + peak - p.row.y) * smooth(stageT(o, 0.7, 1));
-  // inspected: a hop forward to the front
-  pos.lerp(g.stagePos, k);
-  pos.y += Math.sin(Math.PI * k) * 0.8;
-  // offstage (a sibling of the pack being opened): glides out sideways and back, out of the frame
+  // out of the shipper (up over the open flaps, across, down onto its spot in the row); inspected: out of the row
+  // and across to the front, with a hop
+  const pos = p.outAt(o, new THREE.Vector3());
+  if (s > 0) pos.add(p.hopAt(stageT(s, 0, 0.15), tmpV));
+  // offstage (a sibling of the pack being opened): glides out sideways, away from it, and back, out of the frame;
+  // still in the shipper: rides along with it
   const away = 1 - smooth(p.on.value);
-  if (away > 0) pos.add(tmpV.set(Math.sign(pos.x - g.stagePos.x) || 1, 0, -0.6).normalize().multiplyScalar(away * OFF_DIST));
+  if (away > 0 && o === 0) pos.z -= (1 - smooth(g.shipOn.value)) * OFF_DIST;
+  else if (away > 0) pos.add(tmpV.set(p.awayDir, 0, -0.6).normalize().multiplyScalar(away * OFF_DIST));
   p.root.position.copy(pos);
   // in a closed shipper the packs can't be seen: don't render them
   p.root.visible = (p.on.value > 0 || p.on.to > 0) && (o > 0 || g.tw.value > 0);
-  p.root.rotation.set(0, Math.sin(Math.PI * k) * 0.2, Math.sin(Math.PI * o) * -0.12);
   if (p.obj.setOpen) {
     // released packs show their slit tape; sealed ones stay taped
     p.obj.setOpen(p.sealed ? 0 : 0.09 + 0.91 * stageT(s, 0.15, 1));
-    // the inspected film box comes forward out of the display, straight on
+    // the inspected film box comes forward out of its row, straight on, into the lane in front of the display
     for (const h of held) {
       if (h.pack !== p) continue;
       const slot = p.obj.slots[h.slot];
       const kk = smooth(h.k.value);
-      slot.holder.position.add(tmpV.set(0, 0.2, 2.4).multiplyScalar(kk));
+      slot.holder.position.add(tmpV.set(0, 0.2, p.obj.laneZ + slot.dims[2] / 2 - slot.to.z).multiplyScalar(kk));
       slot.holder.quaternion.slerp(new THREE.Quaternion(), kk);
     }
-    // a film box is inspected: its siblings slide out along the row and the carton backs away out of frame
+    // a film box is inspected: its siblings slide out along their rows (the inspected one along the lane), each to
+    // the side it left by, and the carton backs away out of frame
     if (p.slotOn) {
-      const focusX = p.obj.slots[st.b]?.to.x ?? 0;
       p.obj.slots.forEach((slot, i) => {
         const on = p.slotOn[i];
         const a = 1 - smooth(on.value);
-        if (a > 0) slot.holder.position.x += (Math.sign(slot.to.x - focusX) || 1) * a * OFF_DIST;
+        if (a > 0) slot.holder.position.x += p.slotSide[i] * a * OFF_DIST;
         slot.holder.visible = on.value > 0 || on.to > 0;
       });
       const c = 1 - smooth(p.cartonOn.value);
@@ -706,7 +754,7 @@ function placeAll(now) {
         slotsKey += tw.value.toFixed(4);
       }
       // only re-place packs whose state changed (a week of packs, each with up to 21 film boxes)
-      const key = `${p.out.value}|${p.tw.value}|${g.tw.value > 0}|${p.on.value}|${p.cartonOn.value}|${slotsKey}|${st.b}|${held.some((h) => h.pack === p)}`;
+      const key = `${p.out.value}|${p.tw.value}|${g.tw.value > 0}|${p.on.value}|${g.shipOn.value}|${p.cartonOn.value}|${slotsKey}|${st.b}|${held.some((h) => h.pack === p)}`;
       if (key !== p.placedKey) {
         p.placedKey = key;
         placePack(p);
@@ -714,6 +762,13 @@ function placeAll(now) {
     }
   }
   for (const h of held) {
+    // browsed past at the film-box level: once it has slid out of sight it goes back into its row, folded
+    const away = h.pack.slotOn?.[h.slot];
+    if (h !== fold && h.k.to === 1 && away?.value === 0 && away.to === 0) {
+      h.k.set(0, 0, true);
+      h.tw.set(1, 0, true);
+      setBoxFold(h, 1);
+    }
     busy = h.k.step(now) || busy;
     if (h.tw.step(now)) {
       busy = true;
@@ -778,16 +833,18 @@ function stageBox() {
 
 const initial = parseUrl();
 apply(initial, { immediate: true });
-if (!params.has('t') && initial.depth === 2 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+if (!params.has('t') && initial.depth === 2 && !REDUCED.matches) {
   // a deep link to a pack (the link in the daily message) plays the daily unload: the shipper opens, the pack
   // comes out, forward, and opens; with reduced motion it simply starts opened
   const p = pack();
   const g = p.group;
   for (const tw of [g.tw, p.out, p.tw, g.shipOn]) tw.set(tw === g.shipOn ? 1 : 0, 0, true);
-  g.tw.set(1, 450);
-  p.out.set(1, 650, false, 350);
-  p.tw.set(packTarget(p), PACK_SECONDS * 1000 * packTarget(p), false, 1050);
-  // the shipper and the other packs leave the stage once this pack is out
-  g.shipOn.set(0, OFF_MS, false, 1050);
-  for (const q of g.packs) if (q !== p) q.on.set(1, 0, true), q.on.set(0, OFF_MS, false, 1050);
+  g.tw.set(1, LID_MS);
+  p.out.set(1, p.outMs, false, LID_MS);
+  const out = LID_MS + p.outMs + 100;
+  p.tw.set(packTarget(p), PACK_SECONDS * 1000 * packTarget(p), false, out);
+  // the shipper (with the packs still in it) and the other packs leave the stage once this pack is out
+  g.shipOn.set(0, OFF_MS, false, out);
+  for (const q of g.packs) if (q !== p) q.on.set(1, 0, true), q.on.set(0, OFF_MS, false, out);
+  checkCollisions(`unload ${urlFor()}`);
 }

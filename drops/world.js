@@ -4,12 +4,18 @@
 import * as THREE from 'three';
 import { Carton, ReleasePack, SKIN_NAMES, lotCode } from './release.js';
 import { closedDims } from '../viewer.js';
+import { Path, inOut, liftPath, stagger } from './path.js';
 
 const SEALED = { W: 2.9, D: 2.4, Hin: 2.0 }; // inner size of a sealed pack (contents unknown)
 const FLOOR = 0.07;    // carton board thickness: packs stand on the shipper's floor
 const SLOT_GAP = 0.04; // play between packs in the shipper (a few mm)
 const LANE_GAP = 5;    // between week groups along the timeline
 export const FAR_RES = 0.45;  // texture resolution of cartons seen from a distance
+const LID_OPEN = 0.43; // Carton.setOpen of an open shipper (flaps up)
+const CLEARANCE = 0.3; // moving packs keep this far from the open flaps (bounding boxes)
+const CORNER = 0.5;    // corner radius of their paths
+const TOUCH = 0.005;   // touching (side by side in the shipper) is not meeting
+const smooth = (t) => t * t * (3 - 2 * t);
 const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -111,6 +117,21 @@ class PackItem {
     const p = this.root.position;
     return new THREE.Box3(new THREE.Vector3(p.x - this.half.x, p.y, p.z - this.half.z), new THREE.Vector3(p.x + this.half.x, p.y + this.half.y, p.z + this.half.z));
   }
+
+  // bottom centre (week-local) at progress k of being taken out: 0 in its slot in the shipper, 1 in the row
+  outAt(k, out = new THREE.Vector3()) {
+    return this.outPath.at(inOut(k) * this.outPath.length, out);
+  }
+
+  // offset from its spot in the row at progress k of being brought forward (1: at the front), with a hop
+  hopAt(k, out = new THREE.Vector3()) {
+    const path = this.hopPath;
+    const d = smooth(k) * path.length;
+    path.at(d, out);
+    const a = path.marks[0];
+    if (d > a) out.y += Math.sin(Math.PI * (d - a) / (path.length - a)) * 0.8;
+    return out.sub(this.row);
+  }
 }
 
 // a week: the master shipper + its packs
@@ -159,18 +180,43 @@ class WeekGroup {
       }
       z += rd + SLOT_GAP;
     }
-    // taken out: a row on the ground in front of the shipper, date order
+    // the open shipper's flaps: what a pack taken out has to clear, and how far the front one leans out
+    this.shipper.setOpen(LID_OPEN);
+    this.shipper.root.updateMatrixWorld(true);
+    const flaps = new THREE.Box3();
+    for (const f of this.shipper.flaps) flaps.expandByObject(f.pivot);
+    this.setLid(0);
+    // taken out: a row on the ground in front of the shipper (clear of its open front flap), date order
     const rowDepth = Math.max(...this.packs.map(fz));
     const rowW = this.packs.reduce((s, p) => s + fx(p) + 0.7, -0.7);
+    const rowZ = Math.max(Z + 1.4, flaps.max.z + CLEARANCE);
     let x = -rowW / 2;
     for (const p of this.packs) {
-      p.row = new THREE.Vector3(x + fx(p) / 2, 0, Z + 1.4 + rowDepth / 2);
+      p.row = new THREE.Vector3(x + fx(p) / 2, 0, rowZ + rowDepth / 2);
       x += fx(p) + 0.7;
       p.root.position.copy(p.slot);
       this.root.add(p.root);
     }
     // where an inspected pack is brought: further forward, centred
-    this.stagePos = new THREE.Vector3(0, 0, Z + 1.4 + rowDepth + 3 + rowDepth / 2);
+    this.stagePos = new THREE.Vector3(0, 0, rowZ + rowDepth + 3 + rowDepth / 2);
+    // Out of the shipper: straight up until the pack clears the open flaps, across, straight down onto its spot in
+    // the row; one after the other in date order, each as soon as it can't meet one that went before. Brought
+    // forward: straight out of the row first, then across to the front.
+    const clearY = flaps.max.y + CLEARANCE + CORNER;
+    for (const p of this.packs) {
+      p.outPath = liftPath(p.slot, p.row, clearY, CORNER);
+      p.outMs = Math.round(320 + 15 * p.outPath.length);
+      p.hopPath = new Path([p.row, new THREE.Vector3(p.row.x, 0, rowZ + rowDepth + p.half.z + CLEARANCE), this.stagePos], CORNER);
+    }
+    const v = new THREE.Vector3();
+    const starts = stagger(this.packs.map((p) => p.i), this.packs.map((p) => p.outMs), (i, k, b) => {
+      const p = this.packs[i];
+      p.outAt(k, v);
+      b.min.set(v.x - p.half.x, v.y, v.z - p.half.z).addScalar(TOUCH);
+      b.max.set(v.x + p.half.x, v.y + p.half.y, v.z + p.half.z).addScalar(-TOUCH);
+    }, { gap: 90, step: 15 });
+    this.packs.forEach((p, i) => (p.outStart = starts[i]));
+    this.outMs = Math.max(...this.packs.map((p) => p.outStart + p.outMs)); // all out (or all back in)
     const { X } = this.shipper.size;
     this.width = Math.max(2 * X, rowW);
     this.left = -this.width / 2;
@@ -179,7 +225,7 @@ class WeekGroup {
 
   // lid: 0 = flaps down (tape slit if it has been opened), 1 = flaps open
   setLid(k) {
-    this.shipper.setOpen(k > 0 ? 0.1 + 0.33 * k : this.opened ? 0.09 : 0);
+    this.shipper.setOpen(k > 0 ? 0.1 + (LID_OPEN - 0.1) * k : this.opened ? 0.09 : 0);
   }
 
   get title() {
