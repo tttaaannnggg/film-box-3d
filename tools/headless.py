@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Headless Chrome screenshots, ONE Chrome at a time (this machine has little RAM).
 
-Usage: tools/headless.py URL OUT.png [--size 1400,900] [--budget 8000] [--log OUT.log]
+Usage: tools/headless.py URL OUT.png [--size 1400,900] [--dpr 1] [--budget 8000] [--log OUT.log]
 
 Every caller (tools/shoot.sh, tools/release_media.py, ad-hoc checks) goes through here: an exclusive lock
 file serialises Chrome instances across processes, each run gets its own temporary --user-data-dir (removed
@@ -23,7 +23,7 @@ LOCK = os.environ.get("FB3D_CHROME_LOCK") or os.path.join(tempfile.gettempdir(),
 CHROME = shutil.which("google-chrome-stable") or shutil.which("google-chrome") or shutil.which("chromium")
 
 
-def screenshot(url, out, size=(1400, 900), budget=8000, log=None, timeout=75, attempts=3):
+def screenshot(url, out, size=(1400, 900), budget=8000, log=None, timeout=75, attempts=3, dpr=1):
     """Render `url` into `out`; returns Chrome's stderr text. Raises RuntimeError if no file was written.
 
     Headless Chrome with a virtual-time budget occasionally never finishes (seen with SwiftShader on heavy pages);
@@ -35,7 +35,7 @@ def screenshot(url, out, size=(1400, 900), budget=8000, log=None, timeout=75, at
     for _ in range(attempts):
         if os.path.exists(out):
             os.unlink(out)
-        text = _run(url, out, size, budget, timeout)
+        text = _run(url, out, size, budget, timeout, dpr)
         if os.path.exists(out):
             break
     if log:
@@ -46,7 +46,7 @@ def screenshot(url, out, size=(1400, 900), budget=8000, log=None, timeout=75, at
     return text
 
 
-def _run(url, out, size, budget, timeout):
+def _run(url, out, size, budget, timeout, dpr=1):
     with open(LOCK, "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         profile = tempfile.mkdtemp(prefix="fb3d-chrome-")
@@ -56,6 +56,7 @@ def _run(url, out, size, budget, timeout):
                 [CHROME, "--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
                  "--hide-scrollbars", "--no-first-run", "--disable-extensions", "--renderer-process-limit=1",
                  f"--window-size={size[0]},{size[1]}", f"--virtual-time-budget={budget}",
+                 *([f"--force-device-scale-factor={dpr}"] if dpr != 1 else []),
                  "--enable-logging=stderr", "--v=0", f"--user-data-dir={profile}", f"--screenshot={out}", url],
                 stdout=subprocess.DEVNULL, stderr=err, start_new_session=True)
             try:
@@ -86,12 +87,13 @@ def main():
     ap.add_argument("out")
     ap.add_argument("--size", default="1400,900")
     ap.add_argument("--budget", type=int, default=8000, help="--virtual-time-budget in ms")
+    ap.add_argument("--dpr", type=float, default=1, help="device pixel ratio (phone shots: --size 390,844 --dpr 3)")
     ap.add_argument("--log")
     a = ap.parse_args()
     # a SIGTERM (e.g. from `timeout`) unwinds through screenshot()'s finally, which kills Chrome's process group
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     try:
-        text = screenshot(a.url, a.out, tuple(int(v) for v in a.size.split(",")), a.budget, a.log)
+        text = screenshot(a.url, a.out, tuple(int(v) for v in a.size.split(",")), a.budget, a.log, dpr=a.dpr)
     except RuntimeError as e:
         sys.exit(str(e))
     for line in console_lines(text):

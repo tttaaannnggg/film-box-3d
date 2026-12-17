@@ -7,7 +7,7 @@ same pieces:
 | Piece | Module | Knows about |
 | --- | --- | --- |
 | stage | `viewer.js` `createStage` | renderer, camera + orbit, render on demand (`invalidate`, `loop`, `onRender`), framing, lift, shadows |
-| film box model | `viewer.js` `BoxModel` | a foldable box from its dieline, lazy textures |
+| film item models | `viewer.js` `FilmModel`, `BoxModel`, `RoundModel`, `makeModel` | lazy textures (base); a foldable box from its dieline; a round tin / canister whose lid comes off |
 | views | `archive-view.js`, `drops/views/*.js` | one screen state each: what is on stage, its items, URL, camera framing |
 | router | `router.js` | URL <-> view, history, transitions (generic) |
 | items | returned by views | something selectable: a descriptor (below) |
@@ -37,8 +37,8 @@ A view is one screen state. Interface (`router.js`):
 Views are cheap value objects: browsing makes a new view (`view.focus(item)`, `view.move(±1)`), the router makes it
 current.
 
-**Archive**: one view, `ArchiveView` (one box; `enter` builds and loads its `BoxModel` and frames it, `exit` frees
-it). Picking a box or the die is `router.go(new ArchiveView(stage, info))`.
+**Archive**: one view, `ArchiveView` (one item; `enter` builds and loads its model (`makeModel`) and frames it, `exit`
+frees it). Picking a box or the die is `router.go(new ArchiveView(stage, info))`.
 
 **Drops**: four views over one world, `Timeline` (depth 0, focus `w`) -> `Shipment` (1, `p`) -> `Pack` (2, `b`, -1 =
 the whole display) -> `Box` (3, `b`); `drops/views/view.js` is their base (focus, `with()`, `move()`, item
@@ -127,7 +127,7 @@ orbiting and brings it back on a tap.
 
 ## Loaders and residency
 
-Film-box textures are lazy (`BoxModel.load('md' | 'full')`, `wantInside`): a wireframe with a shimmer first, then the
+Film-item textures are lazy (`FilmModel.load('md' | 'full')`, `wantInside`): a wireframe with a shimmer first, then the
 medium texture, then the full one, the inside scan only once a box is unfolded; failed loads retry. On drops, what
 loads follows the stage: a pack's film boxes when it is opened (`Pack.enter` -> `scene.loadPackModels`), an
 inspected box's full texture (`Box.enter` -> `scene.loadFullBox`, which also prefetches the next one when idle), back
@@ -169,3 +169,15 @@ flaps) on stage are tested pairwise, and any meeting is logged with ids and time
 
 Return descriptors for it from a view's `items()` / `focused()` (an `anchor()`, a `label()`, an `object3D` for the
 dot, `activate` via the view's `onSelect`). The labeller, the label policy and tapping need no changes.
+
+## Adding a model type
+
+Film items come in model types (`"model"` in boxes.json: cartons by default, `"round"` for tins and caps). A type is a
+`FilmModel` subclass in `viewer.js` with the same interface everything else uses: `root`, `load(level)` / `unload()`
+/ `wantInside()` (the base class: lazy textures, retries, flesh-out, crossfade), `setFold(t)` (1 = closed; `closed`),
+`bounds()`, `dispose()`, `centered`. It fills `outsides` / `backs` / `materials` with its textured materials
+(`fleshMaterial`, sharing `fx`), and `vis()` shows faces once textured and the wireframe (`wireMaterial`) while loading.
+`makeModel(info)` picks the class; `closedDims(info)` (its closed bounding box, standing) is what packing, the row
+layout, paths and `?debug=collide` use, so they need nothing new. The drops pack carries round items upright
+(`ReleasePack`: footprint d × d, no lie-down turn); a new type that must not lie print-up says so there.
+`foldLabel(info)` names the slider; prep writes the type's boxes.json entry (`tools/round_model.py` for round).

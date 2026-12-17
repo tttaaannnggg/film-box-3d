@@ -1,8 +1,8 @@
-// The archive page's only view (router.js interface): one film box, foldable, orbitable. Entering it loads the box
-// (a shimmering wireframe at once; the medium texture fleshes it out, then the full one crossfades in; the inside
-// scan only once it is unfolded) and frames it; leaving it frees the box.
+// The archive page's only view (router.js interface): one film item (carton, tin or canister), foldable / opening,
+// orbitable. Entering it loads the item (a shimmering wireframe at once; the medium texture fleshes it out, then the
+// full one crossfades in; the inside scan only once it is unfolded) and frames it; leaving it frees it.
 import * as THREE from 'three';
-import { BoxModel, boxLabel } from './viewer.js';
+import { boxLabel, makeModel } from './viewer.js';
 
 export class ArchiveView {
   // info: the box (boxes.json entry); fold 0 (flat) .. 1 (closed); az / el: camera (el: looks down more on a flat
@@ -25,7 +25,7 @@ export class ArchiveView {
 
   enter() {
     const { stage } = this;
-    const m = (this.model = new BoxModel(this.info, { aniso: stage.aniso }));
+    const m = (this.model = makeModel(this.info, { aniso: stage.aniso }));
     stage.lifted.add(m.root);
     this.setFold(this.foldValue);
     stage.frameSphere(m.bounds(), this.az, this.el);

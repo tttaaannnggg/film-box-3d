@@ -40,6 +40,7 @@
 00493_000  Candido | Colour Negative Film
 00196_000  CatLABS | X Film 320 Pro
 00347_000  Film Corporation of America | TriFCA 120
+00054_000  GAF | Color Slide Film
 00057_000  Alien Film | 5222/XX
 00385_000  Ansco | Plenachrome
 00469_000  Arista.EDU | Ultra
@@ -49,7 +50,6 @@
 00511_000  Escura | EDO ukiyo-e
 00434_000  Famous Brand Labs | Color Negative Film
 00215_000  Film Never Die | IRO
-00054_000  GAF | Color Slide Film
 00132_000  JCH | Streetpan
 00735_000  Leica | Monopan 50
 00067_000  Lloyds Pharmacy | APS Film
@@ -166,6 +166,7 @@
 00702_000  Candido | Colour Negative Film 800
 00196_001  CatLABS | X Film 320 Pro
 00348_000  Film Corporation of America | TriFCA 120
+00407_000  GAF | Color Slide Film
 00311_000  Alien Film | Aeronega
 00816_000  Ansco | Super Hypan Film
 00470_000  Arista.EDU | Ultra
@@ -175,7 +176,6 @@
 00555_000  Escura | Showa Camera Film
 00452_000  Famous Brand Labs | Color Negative Film
 00216_000  Film Never Die | Kiro
-00709_000  GAF | Color Slide Film
 00355_000  JCH | Streetpan
 00736_000  Leica | Monopan 50
 00266_000  Lloyds Pharmacy | Colour Film
@@ -232,6 +232,7 @@
 00748_000  Candido | Candido400
 00360_000  CatLABS | X Film 80 MKII
 00362_000  Film Corporation of America | TriFCA 35
+00709_000  GAF | Color Slide Film
 00035_000  Kodak | Kodachrome 25
 00053_000  Fujifilm | Fujicolor NPS 160
 00179_001  Agfa | Fine-Grain Plenachrome

@@ -377,13 +377,15 @@ async function loadTexture(url, aniso) {
 // texture url of a box at a level: 'md' (~1024 px, <id>_md.webp) or 'full'; kind 'texture' | 'inside'
 export const textureUrl = (info, kind, level, base = '') => info[kind] && base + ((level === 'md' && info[`${kind}_md`]) || info[kind]);
 
-// A foldable film box. It starts as a wireframe of its panels (right shape and fold state straight away) with a
-// shimmer band; load(level) fetches the outside texture at that level ('md' | 'full'): the first one fleshes the
-// faces out along the shimmer's direction, later ones crossfade. The inside scan is only fetched while wanted
-// (wantInside: the box is partly unfolded). unload() frees the textures and shows the wireframe again.
-// centered: setFold centres the model on its parent's origin (drops: boxes held in a display) instead of
+// A film item's model with lazy textures (FilmModel): it starts as a wireframe (right shape and fold state straight
+// away) with a shimmer band; load(level) fetches the outside texture at that level ('md' | 'full'): the first one
+// fleshes the faces out along the shimmer's direction, later ones crossfade. The inside scan is only fetched while
+// wanted (wantInside: the box is partly unfolded). unload() frees the textures and shows the wireframe again.
+// centered: setFold centres the model on its parent's origin (drops: items held in a display) instead of
 // standing it on the ground. base prefixes the relative asset paths in boxes.json (drops/ uses '../').
-export class BoxModel {
+// Subclasses: BoxModel (foldable carton), RoundModel (tin / canister); makeModel(info) picks one. They provide
+// this.outsides / this.backs / this.materials (textured faces), vis() and setFold(t) (1 = closed).
+export class FilmModel {
   static instant = false; // no loading look (deterministic media frames)
 
   constructor(info, { aniso = 1, centered = false, base = '' } = {}) {
@@ -392,69 +394,24 @@ export class BoxModel {
     this.aniso = aniso;
     this.base = base;
     this.root = new THREE.Group();
-    this.nodes = [];
     this.level = null;           // wanted texture level
     this.insideWanted = false;
-    // a hang tab shows its inside face even when the box is closed: those boxes always want the inside print
-    this.insideAlways = !!info.inside && info.panels.some((p) => p.role === 'hanger');
+    this.insideAlways = false;
     this.cur = { texture: null, inside: null }; // urls of the textures in use
     this.pending = 0;
     this.seq = { texture: 0, inside: 0 };
     const reveal = { value: 0 };
     this.fx = [0, 1].map(() => ({ reveal, mix: { value: 1 }, prev: { value: null } }));
-    // inner layers (dust/tuck/glue flaps, second caps: inset > 0) get their own materials, pushed back in depth as a
-    // backstop against z-fighting with the panel they tuck under
-    const flesh = (inner) => [
-      fleshMaterial({ alphaTest: 0.5, roughness: 0.55, side: THREE.FrontSide, shadowSide: THREE.DoubleSide, ...(inner && INNER_OFFSET) }, this.fx[0], false),
-      fleshMaterial({ color: INSIDE_COLOR, alphaTest: 0.5, roughness: 0.9, side: THREE.BackSide, ...(inner && INNER_OFFSET) }, this.fx[1], true),
-    ];
-    const [outside, back] = flesh(false);
-    const [outsideIn, backIn] = flesh(true);
-    this.outsides = [outside, outsideIn];
-    this.backs = [back, backIn];
-    this.materials = [outside, back, outsideIn, backIn];
+    this.outsides = [];
+    this.backs = [];
+    this.materials = [];
     this.wireMaterial = new THREE.ShaderMaterial({
       vertexShader: WIRE_VERTEX, fragmentShader: WIRE_FRAGMENT, transparent: true, depthWrite: false,
       uniforms: { uTime: SHIMMER.time, uMotion: SHIMMER.motion, uOpacity: { value: 1 }, uColor: { value: WIRE_COLOR } },
     });
     this.faceOn = false; // textured faces shown
     this.wireOn = true;  // loading wireframe shown
-    this.closed = false; // fully folded: covered layers aren't drawn
-    // prep spaces the layers 0.004 apart (p.inset); bigger boxes get proportionally more room, so the gap stays
-    // well above the depth buffer's resolution at the distance they are seen from
-    this.insetScale = Math.max(1, 0.75 * Math.max(...info.panels.flatMap((p) => p.size)));
-    const byId = {};
-    for (const p of info.panels) {
-      const bounds = panelBounds(p.size, p.hinge);
-      const geo = panelGeometry(bounds, p.uv);
-      const inner = p.inset > 0;
-      const pivot = new THREE.Group();
-      const front = new THREE.Mesh(geo, inner ? outsideIn : outside);
-      front.castShadow = true;
-      front.receiveShadow = true;
-      const backFace = new THREE.Mesh(geo, inner ? backIn : back);
-      backFace.receiveShadow = true;
-      // the panel's outline, sharing the face's vertices (and uvs, for the shimmer)
-      const edges = new THREE.BufferGeometry();
-      edges.setAttribute('position', geo.attributes.position);
-      edges.setAttribute('uv', geo.attributes.uv);
-      edges.setIndex([0, 1, 1, 3, 3, 2, 2, 0]);
-      const wire = new THREE.LineSegments(edges, this.wireMaterial);
-      pivot.add(front, backFace, wire);
-      const node = { p, pivot, bounds, base: new THREE.Vector3(), inner, front, back: backFace, wire };
-      if (p.parent) {
-        const parent = byId[p.parent];
-        node.base.set(...edgeMidpoint(parent.bounds, p.hinge), 0);
-        parent.pivot.add(pivot);
-      } else {
-        this.root.add(pivot);
-      }
-      byId[p.id] = node;
-      this.nodes.push(node);
-    }
-    this.vis();
-    // the dieline stands up from the ground while the strip wraps
-    this.liftStage = info.panels.find((p) => p.role === 'wall' && p.parent)?.stage ?? [0, 1];
+    this.closed = false; // fully closed: covered parts aren't drawn
   }
 
   get loaded() {
@@ -526,7 +483,7 @@ export class BoxModel {
         // first textures: the faces flesh out while the wireframe fades
         this.faceOn = true;
         this.vis();
-        this.revealStart = BoxModel.instant ? now - REVEAL_MS : now;
+        this.revealStart = FilmModel.instant ? now - REVEAL_MS : now;
         this.fx[0].reveal.value = 0;
       } else if (tex) {
         this.crossfade(0, old, now);
@@ -542,16 +499,6 @@ export class BoxModel {
     }
     this.cur[kind] = url;
     loading.add(this);
-  }
-
-  // faces once textured, the wireframe while loading; layers that other panels cover when the box is closed are
-  // not drawn at all then (nothing to see, nothing to z-fight)
-  vis() {
-    for (const n of this.nodes) {
-      const show = !(this.closed && n.inner);
-      n.front.visible = n.back.visible = this.faceOn && show;
-      n.wire.visible = this.wireOn && show;
-    }
   }
 
   crossfade(i, old, now) {
@@ -617,6 +564,88 @@ export class BoxModel {
     this.wireMaterial.uniforms.uOpacity.value = 1;
   }
 
+  bounds() {
+    return new THREE.Box3().setFromObject(this.root);
+  }
+
+  dispose() {
+    this.unload();
+    this.disposed = true;
+    loading.delete(this);
+    const mats = new Set(this.materials);
+    this.root.traverse((o) => {
+      o.geometry?.dispose();
+      for (const m of [o.material ?? []].flat()) mats.add(m);
+    });
+    for (const m of mats) m.dispose(); // shared generated textures (round models) stay: materials don't own maps
+  }
+}
+
+// A foldable film box: each panel of its dieline is a textured plane hung on a hinge pivot.
+export class BoxModel extends FilmModel {
+  constructor(info, opts) {
+    super(info, opts);
+    this.nodes = [];
+    // a hang tab shows its inside face even when the box is closed: those boxes always want the inside print
+    this.insideAlways = !!info.inside && info.panels.some((p) => p.role === 'hanger');
+    // inner layers (dust/tuck/glue flaps, second caps: inset > 0) get their own materials, pushed back in depth as a
+    // backstop against z-fighting with the panel they tuck under
+    const flesh = (inner) => [
+      fleshMaterial({ alphaTest: 0.5, roughness: 0.55, side: THREE.FrontSide, shadowSide: THREE.DoubleSide, ...(inner && INNER_OFFSET) }, this.fx[0], false),
+      fleshMaterial({ color: INSIDE_COLOR, alphaTest: 0.5, roughness: 0.9, side: THREE.BackSide, ...(inner && INNER_OFFSET) }, this.fx[1], true),
+    ];
+    const [outside, back] = flesh(false);
+    const [outsideIn, backIn] = flesh(true);
+    this.outsides = [outside, outsideIn];
+    this.backs = [back, backIn];
+    this.materials = [outside, back, outsideIn, backIn];
+    // prep spaces the layers 0.004 apart (p.inset); bigger boxes get proportionally more room, so the gap stays
+    // well above the depth buffer's resolution at the distance they are seen from
+    this.insetScale = Math.max(1, 0.75 * Math.max(...info.panels.flatMap((p) => p.size)));
+    const byId = {};
+    for (const p of info.panels) {
+      const bounds = panelBounds(p.size, p.hinge);
+      const geo = panelGeometry(bounds, p.uv);
+      const inner = p.inset > 0;
+      const pivot = new THREE.Group();
+      const front = new THREE.Mesh(geo, inner ? outsideIn : outside);
+      front.castShadow = true;
+      front.receiveShadow = true;
+      const backFace = new THREE.Mesh(geo, inner ? backIn : back);
+      backFace.receiveShadow = true;
+      // the panel's outline, sharing the face's vertices (and uvs, for the shimmer)
+      const edges = new THREE.BufferGeometry();
+      edges.setAttribute('position', geo.attributes.position);
+      edges.setAttribute('uv', geo.attributes.uv);
+      edges.setIndex([0, 1, 1, 3, 3, 2, 2, 0]);
+      const wire = new THREE.LineSegments(edges, this.wireMaterial);
+      pivot.add(front, backFace, wire);
+      const node = { p, pivot, bounds, base: new THREE.Vector3(), inner, front, back: backFace, wire };
+      if (p.parent) {
+        const parent = byId[p.parent];
+        node.base.set(...edgeMidpoint(parent.bounds, p.hinge), 0);
+        parent.pivot.add(pivot);
+      } else {
+        this.root.add(pivot);
+      }
+      byId[p.id] = node;
+      this.nodes.push(node);
+    }
+    this.vis();
+    // the dieline stands up from the ground while the strip wraps
+    this.liftStage = info.panels.find((p) => p.role === 'wall' && p.parent)?.stage ?? [0, 1];
+  }
+
+  // faces once textured, the wireframe while loading; layers that other panels cover when the box is closed are
+  // not drawn at all then (nothing to see, nothing to z-fight)
+  vis() {
+    for (const n of this.nodes) {
+      const show = !(this.closed && n.inner);
+      n.front.visible = n.back.visible = this.faceOn && show;
+      n.wire.visible = this.wireOn && show;
+    }
+  }
+
   setFold(t) {
     const closed = t >= 0.999;
     if (closed !== this.closed) {
@@ -645,32 +674,271 @@ export class BoxModel {
     this.root.position.set(-c.x, this.centered ? -c.y : -bb.min.y, -c.z);
     this.root.updateMatrixWorld(true);
   }
+}
 
-  bounds() {
-    return new THREE.Box3().setFromObject(this.root);
+// ---------- round model: bulk-film tins and 35 mm canister caps ----------
+const SEG = 64; // segments around
+let roundShared = null; // generated textures shared by every round model (never disposed)
+function roundTextures() {
+  if (roundShared) return roundShared;
+  const paint = (w, h, draw) => {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    draw(c.getContext('2d'), w, h);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.userData.shared = true; // drops residency (freeGpu) leaves it alone
+    return t;
+  };
+  const rng = (s) => () => (s = (s * 16807) % 2147483647) / 2147483647;
+  // brushed metal: fine stripes around the circumference (lathe-turned), tiled along the wall
+  const r1 = rng(7);
+  const brushed = paint(8, 512, (g, w, h) => {
+    for (let y = 0; y < h; y++) {
+      const v = Math.round(212 + r1() * 22 - (r1() < 0.05 ? 16 : 0));
+      g.fillStyle = `rgb(${v},${v},${v})`;
+      g.fillRect(0, y, w, 1);
+    }
+  });
+  brushed.wrapS = brushed.wrapT = THREE.RepeatWrapping;
+  // a soft studio for metal to reflect (the stage has no environment): bright above, the floor's warm grey below,
+  // and tall softboxes / darker walls around, so a cylinder's wall shows the light and dark bands of real tinplate
+  const env = paint(256, 128, (g, w, h) => {
+    const grad = g.createLinearGradient(0, 0, 0, h);
+    for (const [k, c] of [[0, '#ffffff'], [0.4, '#cfcbc4'], [0.5, '#e9e6e1'], [0.56, '#8f8a82'], [1, '#5e5a55']]) grad.addColorStop(k, c);
+    g.fillStyle = grad;
+    g.fillRect(0, 0, w, h);
+    for (const [x, half, a] of [[0.06, 0.05, 0.95], [0.3, 0.09, -0.55], [0.47, 0.035, 1], [0.62, 0.07, -0.45], [0.8, 0.06, 0.85], [0.93, 0.05, -0.5]]) {
+      const band = g.createLinearGradient((x - half) * w, 0, (x + half) * w, 0);
+      const c = a > 0 ? '255,255,255' : '40,38,36';
+      band.addColorStop(0, `rgba(${c},0)`);
+      band.addColorStop(0.5, `rgba(${c},${Math.abs(a)})`);
+      band.addColorStop(1, `rgba(${c},0)`);
+      g.fillStyle = band;
+      g.fillRect((x - half) * w, h * 0.12, 2 * half * w, h * 0.5);
+    }
+  });
+  env.mapping = THREE.EquirectangularReflectionMapping;
+  // the top of a wound film roll: fine concentric turns, dark brown-grey
+  const r2 = rng(3);
+  const film = paint(256, 256, (g, w) => {
+    g.fillStyle = '#3b342e';
+    g.fillRect(0, 0, w, w);
+    g.lineWidth = 1;
+    for (let r = w / 2 - 1; r > 2; r -= 1.25) {
+      const v = 44 + r2() * 26;
+      g.strokeStyle = `rgb(${v + 8 | 0},${v + 2 | 0},${v - 5 | 0})`;
+      g.beginPath();
+      g.arc(w / 2, w / 2, r, 0, 2 * Math.PI);
+      g.stroke();
+    }
+  });
+  return (roundShared = { brushed, env, film });
+}
+
+// uvs projected from above: the lid photo spans the lid's outer radius R (its top = the item's back, -z)
+function projectUv(g, R) {
+  const p = g.attributes.position;
+  const uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) {
+    uv[2 * i] = 0.5 + 0.5 * p.getX(i) / R;
+    uv[2 * i + 1] = 0.5 - 0.5 * p.getZ(i) / R;
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return g;
+}
+// surface of revolution through profile points [r, y]; listed bottom to top it faces outwards, top to bottom inwards
+// uv.v follows the height (2 texture repeats per unit), so the brushed stripes keep their pitch on every wall
+function lathe(pts) {
+  const g = new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), SEG);
+  const p = g.attributes.position, uv = g.attributes.uv;
+  for (let i = 0; i < p.count; i++) uv.setY(i, p.getY(i) * 2);
+  return g;
+}
+// flat disc facing up (+y) or down
+function disc(r, y, up = true) {
+  const g = new THREE.CircleGeometry(r, SEG);
+  g.rotateX(up ? -Math.PI / 2 : Math.PI / 2);
+  g.translate(0, y, 0);
+  return g;
+}
+function bead(r, tube, y) {
+  const g = new THREE.TorusGeometry(r, tube, 6, SEG);
+  g.rotateX(Math.PI / 2);
+  g.translate(0, y, 0);
+  return g;
+}
+// wireframe circles (and verticals) for the loading look, uvs projected like the lid's
+function wireRing(R, rings, verticals = 0) {
+  const pts = [];
+  for (const [r, y] of rings) {
+    for (let i = 0; i < SEG; i++) {
+      const a = (2 * Math.PI * i) / SEG, b = (2 * Math.PI * (i + 1)) / SEG;
+      pts.push(r * Math.sin(a), y, r * Math.cos(a), r * Math.sin(b), y, r * Math.cos(b));
+    }
+  }
+  for (let i = 0; i < verticals; i++) {
+    const a = (2 * Math.PI * i) / verticals;
+    const [[r0, y0], [r1, y1]] = [rings[0], rings.at(-1)];
+    pts.push(r0 * Math.sin(a), y0, r0 * Math.cos(a), r1 * Math.sin(a), y1, r1 * Math.cos(a));
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  return projectUv(g, R);
+}
+
+// A round item standing upright, lid up: bulk-film tin or 35 mm canister with its snap cap. Built from boxes.json
+// `round` (world units): d (lid diameter), base_d, h (closed height), lid_h (lid depth), rim (the lid's rolled rim,
+// fraction of its radius), contents ('roll' | 'cassette'), body ('metal' | 'black' | 'translucent'), lid_wall
+// ({ color, metal }). The lid's top and its rolled rim carry the rectified lid photo projected from above, so the
+// photographed rim lands on the bevel; the walls, bottom and inside aren't in the scan and are synthesised.
+// setFold(t): 1 = closed; opening lifts the lid off, carries it across and sets it down top-up beside the base.
+export class RoundModel extends FilmModel {
+  constructor(info, opts) {
+    super(info, opts);
+    const r = info.round;
+    const R = r.d / 2, Rb = r.base_d / 2, h = r.h, lidH = r.lid_h;
+    const rr = Math.max(0.004, r.rim * R); // rolled rim radius
+    const t = Math.min(0.012, 0.012 * R);  // sheet thickness
+    const tin = info.kind === 'tin';
+    const Hb = h - 2 * t;                    // base wall top, just under the closed lid's top
+    this.g = { R, Rb, h, lidH };
+    const tex = roundTextures();
+    const tint = (c, k) => new THREE.Color(c).lerp(new THREE.Color(0xffffff), k);
+    const metal = (color, extra = {}) => new THREE.MeshStandardMaterial({
+      color, map: tex.brushed, metalness: 0.8, roughness: 0.35, envMap: tex.env, envMapIntensity: 1, ...extra,
+    });
+    const plastic = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.42, envMap: tex.env, envMapIntensity: 0.35, ...extra });
+    const wallColour = r.lid_wall?.color ?? '#b8b8b4';
+    const metalTint = tint(r.lid_wall?.metal ? wallColour : '#b9bab8', 0.35);
+    // textured lid top: fleshes out along the loading sweep like a carton's faces
+    const top = fleshMaterial({ alphaTest: 0.5, roughness: tin ? 0.45 : 0.5, side: THREE.FrontSide, shadowSide: THREE.DoubleSide }, this.fx[0], false);
+    this.outsides = [top];
+    this.materials = [top];
+    const lidWall = !tin ? plastic(wallColour) : r.lid_wall?.metal ? metal(metalTint)
+      : new THREE.MeshStandardMaterial({ color: wallColour, metalness: 0.25, roughness: 0.4, envMap: tex.env, envMapIntensity: 0.6 });
+    const body = r.body === 'metal' ? metal(metalTint)
+      : r.body === 'translucent' ? plastic(0xb9bdc0, { transparent: true, opacity: 0.72, roughness: 0.25, envMapIntensity: 0.5 })
+        : plastic(0x171717);
+    const inner = tin ? metal(metalTint.clone().multiplyScalar(0.7), { roughness: 0.5 }) : body;
+
+    this.parts = []; // [mesh, interior]: interior parts are only drawn while the item is open
+    const add = (parent, geo, mat, { interior = false, cast = !interior } = {}) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.castShadow = cast;
+      m.receiveShadow = true;
+      parent.add(m);
+      this.parts.push([m, interior]);
+      return m;
+    };
+
+    // base: wall, bottom, rolled beads (tins), inside wall and floor
+    const e = Math.min(rr, 0.02); // rounded bottom edge
+    add(this.root, lathe([[Rb - e, 0], [Rb, e], [Rb, Hb]]), body);
+    add(this.root, disc(Rb - e, 0, false), body);
+    if (tin) {
+      add(this.root, bead(Rb - t * 0.2, t * 0.9, Hb), body, { cast: false });
+      add(this.root, bead(Rb - t * 0.4, t * 0.8, t * 2.2), body, { cast: false });
+    }
+    add(this.root, lathe([[Rb - t, Hb], [Rb - t, t]]), inner, { interior: true });
+    add(this.root, disc(Rb - t, t), inner, { interior: true });
+
+    // contents: a wound film roll on its core, or a film cassette with its spool end
+    const inH = Hb - 2 * t;
+    if (r.contents === 'cassette') {
+      const rc = Math.min(Rb * 0.8, 12.5 / 31.75), hc = Math.min(inH - 0.05, 39 / 31.75);
+      const shell = new THREE.MeshStandardMaterial({ color: 0x2b2b2d, metalness: 0.55, roughness: 0.4, envMap: tex.env, envMapIntensity: 0.6 });
+      const cassette = new THREE.CylinderGeometry(rc, rc, hc, SEG);
+      cassette.translate(0, t + hc / 2, 0);
+      add(this.root, cassette, shell, { interior: true });
+      add(this.root, disc(rc * 0.82, t + hc + 0.002), metal(0xc8c8c4), { interior: true });
+      const hub = new THREE.CylinderGeometry(0.12, 0.12, 0.12, 24);
+      hub.translate(0, t + hc + 0.06, 0);
+      add(this.root, hub, plastic(0x242424), { interior: true });
+    } else {
+      const rf = Rb * 0.88, hf = Math.max(0.05, inH - 0.08), rcore = Math.max(0.1, Rb * 0.17);
+      const roll = new THREE.CylinderGeometry(rf, rf, hf, SEG);
+      roll.translate(0, t + hf / 2, 0);
+      const side = new THREE.MeshStandardMaterial({ color: 0x3b342e, roughness: 0.5, metalness: 0.15, envMap: tex.env, envMapIntensity: 0.4 });
+      const face = new THREE.MeshStandardMaterial({ map: tex.film, roughness: 0.45, metalness: 0.1, envMap: tex.env, envMapIntensity: 0.4 });
+      add(this.root, roll, [side, face, side], { interior: true });
+      const core = new THREE.CylinderGeometry(rcore, rcore, hf + 0.01, 32, 1, true);
+      core.translate(0, t + hf / 2 + 0.003, 0);
+      add(this.root, core, plastic(0xdedad2), { interior: true });
+      add(this.root, disc(rcore, t + hf + 0.007), plastic(0xdedad2), { interior: true });
+      add(this.root, disc(rcore * 0.55, t + hf + 0.009), plastic(0x101010), { interior: true });
+    }
+
+    // lid (origin: the centre of its top): photo on the top and the rolled rim, wall, bottom bead, inside
+    const lid = (this.lid = new THREE.Group());
+    this.root.add(lid);
+    const psi = Array.from({ length: 7 }, (_, i) => (i / 6) * Math.PI / 2);
+    add(lid, projectUv(disc(R - rr, 0), R), top);
+    add(lid, projectUv(lathe(psi.map((a) => [R - rr + rr * Math.cos(a), -rr + rr * Math.sin(a)])), R), top);
+    add(lid, lathe([[R, -lidH], [R, -rr]]), lidWall);
+    if (tin) add(lid, bead(R - t * 0.3, t * 0.9, -lidH + t * 0.9), lidWall, { cast: false });
+    add(lid, lathe([[R - t, -t], [R - t, -lidH]]), inner, { interior: true });
+    add(lid, disc(R - t, -t, false), inner, { interior: true });
+
+    // loading look: circles at the lid's top and bottom edge, the base's top and bottom, a few verticals
+    this.wires = [
+      new THREE.LineSegments(wireRing(R, [[R, -lidH], [R, 0]], 8), this.wireMaterial),
+      new THREE.LineSegments(wireRing(R, [[Rb, 0], [Rb, Hb - lidH]], 8), this.wireMaterial),
+    ];
+    lid.add(this.wires[0]);
+    this.root.add(this.wires[1]);
+    this.vis();
   }
 
-  dispose() {
-    this.unload();
-    this.disposed = true;
-    loading.delete(this);
-    this.root.traverse((o) => o.geometry?.dispose());
-    for (const m of this.materials) m.dispose();
-    this.wireMaterial.dispose();
+  vis() {
+    for (const [m, interior] of this.parts) m.visible = this.faceOn && !(interior && this.closed);
+    for (const w of this.wires) w.visible = this.wireOn;
+  }
+
+  setFold(t) {
+    const closed = t >= 0.999;
+    if (closed !== this.closed) {
+      this.closed = closed;
+      this.vis();
+    }
+    const { R, Rb, h, lidH } = this.g;
+    const k = 1 - clamp01(t);
+    const up = ease(clamp01(k / 0.35));
+    const across = ease(clamp01((k - 0.35) / 0.45));
+    const down = ease(clamp01((k - 0.8) / 0.2));
+    const lift = lidH + 0.15 * R + 0.04; // the lid's edge clears the base's rim (and its tilt) on the way across
+    const x = across * (Rb + R + Math.max(0.06, 0.12 * R));
+    this.lid.position.set(x, h + up * lift - down * (h + lift - lidH), 0);
+    this.lid.rotation.set(0, 0, -Math.sin(Math.PI * across) * 0.1);
+    // centred across like the cartons; standing on the ground (archive) or centred on the closed item (drops)
+    const cx = (Math.min(-Rb, x - R) + Math.max(Rb, x + R)) / 2;
+    this.root.position.set(-cx, this.centered ? -h / 2 : 0, 0);
+    this.root.updateMatrixWorld(true);
   }
 }
 
-// closed size of a box (fold 1, standing), from its geometry alone
+// the model for a boxes.json entry: a foldable carton, or a round tin / canister ("model": "round")
+export const makeModel = (info, opts) => (info.model === 'round' ? new RoundModel(info, opts) : new BoxModel(info, opts));
+
+// closed size of an item (fold 1, standing), from its geometry alone
 export function closedDims(info) {
-  const m = new BoxModel(info);
+  const m = makeModel(info);
   m.setFold(1);
   const s = m.bounds().getSize(new THREE.Vector3());
   m.dispose();
   return [s.x, s.y, s.z];
 }
 
-// a film box's label (label.js, label-style.js register): "ILFORD HP5 PLUS" / "120 · ISO 400 · EXP 2026-09"
+// what the fold slider does to an item: folds a carton, takes a tin's lid off
+export const foldLabel = (info) => (info.model === 'round' ? 'Lid' : 'Fold');
+
+// "Konica Konica Color II" -> "Konica Color II": the brand only when the product name doesn't start with it
+export const boxName = (b) => (b.product.toLowerCase().startsWith(`${b.brand.toLowerCase()} `) ? b.product : `${b.brand} ${b.product}`);
+
+// a film item's label (label.js, label-style.js register): "ILFORD HP5 PLUS" / "120 · ISO 400 · EXP 2026-09";
+// bulk film: "KONICA COLOR II" / "35MM BULK · ISO 100 · EXP 1985-01"
 export const boxLabel = (b) => ({
-  title: `${b.brand} ${b.product}`.toUpperCase(),
-  subtitle: labelLine(b.format, b.iso && `ISO ${b.iso}`, b.expiry && `exp ${b.expiry}`),
+  title: boxName(b).toUpperCase(),
+  subtitle: labelLine(b.subtype === 'Bulk Roll' ? `${b.format} bulk` : b.format, b.iso && `ISO ${b.iso}`, b.expiry && `exp ${b.expiry}`),
 });

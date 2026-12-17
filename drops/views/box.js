@@ -3,6 +3,10 @@
 import { FOLD_BACK_MS, FOLD_SECONDS, LANE_DELAY, LANE_MS, OFF_MS, Tween } from '../scene.js';
 import { clamp, onStage } from './view.js';
 import { Pack } from './pack.js';
+import { foldLabel } from '../../viewer.js';
+
+const CAMERA = { az: 24, el: 14, fog: [1.0, 2.2], margin: 1.15 };
+const CAMERA_ROUND = { ...CAMERA, el: 36 }; // tins and caps carry their print on the lid: look down on it more
 
 export class Box extends Pack {
   get id() {
@@ -10,6 +14,9 @@ export class Box extends Pack {
   }
   get depth() {
     return 3;
+  }
+  get camera() {
+    return this.slot && this.info()?.model === 'round' ? CAMERA_ROUND : CAMERA;
   }
   move(d) {
     const n = this.items().length;
@@ -41,12 +48,12 @@ export class Box extends Pack {
     return this.sc.boxById.get(this.slot.id);
   }
 
-  // the fold slider: drag to unfold, Play folds / unfolds it
+  // the fold slider: drag to unfold (a tin: take its lid off), Play folds / unfolds it
   control() {
     const { sc } = this;
     const fold = sc.fold;
     return fold && {
-      label: 'Fold',
+      label: foldLabel(this.info()),
       get value() {
         return fold.tw.value;
       },
@@ -118,4 +125,3 @@ export class Box extends Pack {
     });
   }
 }
-Box.prototype.camera = { az: 24, el: 14, fog: [1.0, 2.2], margin: 1.15 };

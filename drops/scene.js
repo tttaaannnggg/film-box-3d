@@ -4,7 +4,7 @@
 // off stage for a while gives its memory back) and the ?debug=collide hook. Views (views/*.js) set the tweens;
 // they hold no animation state of their own.
 import * as THREE from 'three';
-import { BoxModel, clamp01, textureUrl } from '../viewer.js';
+import { clamp01, makeModel, textureUrl } from '../viewer.js';
 import { FAR_RES } from './world.js';
 
 export const PACK_SECONDS = 3.2;  // bring a pack forward (0..0.15) + open it (0.15..1)
@@ -73,7 +73,7 @@ export function createScene({ stage, world, collide = null }) {
   sc.loadPackModels = (p) => {
     p.infos.forEach((info, i) => {
       if (p.obj.slots[i].model) return;
-      const m = new BoxModel(info, { aniso: stage.aniso, centered: true, base: '../' });
+      const m = makeModel(info, { aniso: stage.aniso, centered: true, base: '../' });
       m.setFold(1);
       p.obj.setModel(i, m);
       m.load('md');
