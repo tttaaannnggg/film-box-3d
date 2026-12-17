@@ -91,12 +91,17 @@ def open_scan(box, scans):
 
 
 def open_scans(box, scans):
-    """All scans of the box as RGB, each deskewed by its own `rotate` (a list for multi-scan boxes)."""
+    """All scans of the box as RGB, each deskewed by its own `rotate` (a list for multi-scan boxes), then resized by
+    its own `scale` (optional list, default 1: evens out scans the archive resized to different resolutions)."""
     files = scan_files(box)
     rot = box.get("rotate", 0)
     rots = rot if isinstance(rot, list) else [rot] * len(files)
     assert len(rots) == len(files), f"{box['id']}: rotate needs one angle per scan"
-    return [_deskew(Image.open(os.path.join(scans, f)).convert("RGB"), r) for f, r in zip(files, rots)]
+    scales = box.get("scale", [1] * len(files))
+    assert len(scales) == len(files), f"{box['id']}: scale needs one factor per scan"
+    ims = [_deskew(Image.open(os.path.join(scans, f)).convert("RGB"), r) for f, r in zip(files, rots)]
+    return [im if s == 1 else im.resize((round(im.width * s), round(im.height * s)), Image.LANCZOS)
+            for im, s in zip(ims, scales)]
 
 
 def atlas_layout(sizes):
