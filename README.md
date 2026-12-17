@@ -267,6 +267,8 @@ Big cartons (Polaroid instant film) are often scanned in two halves, e.g. front 
 
 - `scans` replaces `file`; `rotate` may be a list (one deskew per scan; 180 turns a half scanned upside down so the
   strip continues the same way as in the first scan).
+- `scale` (optional, one factor per scan, default 1): resizes a scan after its `rotate`, for halves the archive stored
+  at different resolutions (e.g. both resized to 5000 px tall); its `rect`/`poly` are then in the resized pixels.
 - `scan` (default 0): which scan the panel's `rect`/`poly` refer to, in that scan's own pixels after its `rotate`.
 - A panel on another scan than its parent must be `detached` (its span can't come from the other scan); panels
   hanging off a parent on the same scan behave as usual.
