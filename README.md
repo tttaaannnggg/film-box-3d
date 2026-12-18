@@ -26,6 +26,7 @@ Infrared 750nm (`00036_000`), and the daily batches since. Besides folded carton
 | `tools/release_media.py` | a release's preview still `shots/release_<id>.png` (1200×630, as at 00:01 LA on its drop date); `--og` writes the committed link page `drops/d/<date>/` + card `drops/og/<date>.jpg` (sealed until the drop, by the real clock); `--sheet` a QA frame sheet; `--timeline` the drops page card |
 | `tools/sheet.py` | labelled contact sheet of images (e.g. `shots/sheet_closed.jpg`) |
 | `tools/dieline.py` | shared: annotation loading/validation, scan loading + deskew, background mask, inside-scan transform |
+| `tools/check_batch.py`, `.github/workflows/batch-automerge.yml` | the auto-merge gate for nightly batch PRs and the daily workflow that runs it (see [Nightly batches & auto-merge](#nightly-batches--auto-merge)); tests in `tests/` |
 | `boxes.json` | generated geometry + metadata consumed by the viewer; `drop` = the date of the release a box belongs to |
 | `index.html`, `app.js`, `archive-view.js` | archive viewer (one film box at a time: its one view, picker, die, fold slider); `vendor/` holds three.js r180 + OrbitControls (MIT) |
 | `viewer.js` | shared by both pages: renderer/scene/orbit with the underneath lift, render on demand, framing, the film item models with lazy textures (wireframe shimmer while loading; `FilmModel` → `BoxModel` foldable carton, `RoundModel` tin / canister, `makeModel(info)` picks one), `?debug` overlay |
@@ -178,6 +179,41 @@ python3 tools/release.py schedule --list            # calendar: date, skin, drop
 python3 tools/release.py --now 2026-12-16T00:01-08:00 weeks   # weeks -> shipment -> days, as at that time
 python3 tools/release.py which 2026-12-21           # marathon
 python3 tools/release_media.py 2026-12-16 --og      # link page + card (sealed until it drops) + shots/ still; ~1 min
+```
+
+## Nightly batches & auto-merge
+
+The nightly job (3am PT) prepares boxes on a branch `batch-YYYY-MM-DD`, schedules them into future drops and opens
+a PR to `main`. `.github/workflows/batch-automerge.yml` runs once a day at 20:00 PT (cron `0 4 * * *` in UTC, so
+21:00 PT during daylight saving time; also runnable by hand: Actions → Batch auto-merge → Run workflow). It takes the
+open, non-draft `batch-*` PRs from this repo by the repo owner without the label `hold`, oldest first, and runs the gate
+`tools/check_batch.py origin/main <head sha>` from main's copy (a PR's own tree is never executed). The gate passes
+only if the PR merely adds future content:
+
+- the branch contains current `main` (else: rebase), and only `annotations/`, `assets/`, `boxes.json`,
+  `releases.json`, `queue.txt`, `skipped.txt`, `drops/d/`, `drops/og/` change, nothing is deleted. Any other file
+  (code, HTML outside `drops/d/`, `tools/`, this README, workflows) means a human merges;
+- every existing `boxes.json` entry is unchanged, except that an undated one may gain a `drop`; every new or newly
+  dated box drops strictly after today (America/Los_Angeles) and is in exactly one release of that date; existing
+  releases are unchanged and no release dated today or earlier is added;
+- link pages and cards change only for today's drop and future drops, and a future (sealed) page names none of its
+  boxes' brands or products;
+- every asset a new box references exists, no existing asset is modified or deleted, added assets total < 60 MB and
+  no file is over 10 MB; both JSON files parse with unique ids.
+
+Passing and mergeable: squash-merged (`--match-head-commit`, branch deleted), a comment with the gate's summary, then a
+Pages build is requested. Failing (or not mergeable): one comment with the failures (not repeated while the PR head and
+`main` stay the same) and the label `needs-review`; merge it by hand after looking (`gh pr merge <n> --squash
+--delete-branch`) or fix the branch and the next run checks it again. To keep a batch out, add the label `hold`
+(`gh pr edit <n> --add-label hold`); remove it to let the next run take it. The workflow creates both labels if
+missing.
+
+Run the gate locally (stdlib only; `--today` replays a past check) and its tests:
+
+```sh
+git fetch origin && python3 tools/check_batch.py origin/main origin/batch-2026-12-18
+python3 tools/check_batch.py 7ce7d78^ 7ce7d78 --today 2026-12-16     # PR #5 as checked on its day: PASS
+python3 -m unittest discover -s tests
 ```
 
 ## Annotation format (`annotations/<id>.json`)

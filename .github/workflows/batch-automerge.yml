@@ -1,0 +1,127 @@
+# Auto-merges the nightly batch PRs (branch batch-YYYY-MM-DD, opened by the 3am PT job) once a day, after Mari has had
+# the day to look at the morning report. A PR is merged only if tools/check_batch.py passes (it only adds future-dated
+# boxes, releases, assets and sealed link pages); otherwise it gets one comment with the failures and `needs-review`.
+# Label a PR `hold` to keep it out. See README "Nightly batches & auto-merge".
+name: Batch auto-merge
+
+on:
+  schedule:
+    # 04:00 UTC = 20:00 America/Los_Angeles in winter (PST); in summer (PDT) it runs at 21:00 PT. Cron is UTC-only.
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write       # merge, delete the batch branch
+  pull-requests: write  # comment, label
+  pages: write          # request a Pages build after merging
+
+concurrency:
+  group: batch-automerge
+  cancel-in-progress: false
+
+jobs:
+  automerge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: ${{ github.repository }}
+      OWNER: ${{ github.repository_owner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Labels
+        run: |
+          have=$(gh label list -R "$R" --limit 500 --json name --jq '.[].name')
+          grep -qx hold <<<"$have" || gh label create hold -R "$R" --color d93f0b --description "Batch PR: don't auto-merge"
+          grep -qx needs-review <<<"$have" || gh label create needs-review -R "$R" --color fbca04 --description "Batch PR failed the auto-merge gate"
+
+      - name: Check and merge batch PRs
+        run: |
+          set -euo pipefail
+          # The gate runs from main's copy, never from a PR's tree (a PR touching tools/ fails the gate anyway).
+          gate="$RUNNER_TEMP/check_batch.py"
+          cp tools/check_batch.py "$gate"
+          merged=0 errored=0
+
+          comment() {  # comment <pr> <marker> <body file>: post once per marker
+            if gh api --paginate "repos/$R/issues/$1/comments" --jq '.[].body' | grep -qF -- "$2"; then
+              echo "#$1: already commented ($2)"
+            else
+              { cat "$3"; echo; echo "$2"; } > "$RUNNER_TEMP/body.md"
+              gh pr comment "$1" -R "$R" --body-file "$RUNNER_TEMP/body.md"
+            fi
+          }
+          needs_review() {  # needs_review <pr> <marker> <body file>
+            comment "$@"
+            gh api -X POST "repos/$R/issues/$1/labels" -f 'labels[]=needs-review' > /dev/null
+          }
+
+          # oldest first; after each merge the next PR is checked against the new main
+          prs=$(gh pr list -R "$R" --state open --base main --limit 100 \
+            --json number,headRefName,isCrossRepository,isDraft,author,labels \
+            --jq "[.[] | select((.headRefName | startswith(\"batch-\")) and (.isCrossRepository | not) and (.isDraft | not)
+                   and .author.login == \"$OWNER\" and ([.labels[].name] | index(\"hold\") | not))]
+                  | sort_by(.number) | .[].number")
+          echo "candidates: ${prs:-none}"
+
+          for n in $prs; do
+            echo "::group::#$n"
+            pr=$(gh pr view "$n" -R "$R" --json headRefOid,labels,isDraft,state)
+            sha=$(jq -r .headRefOid <<<"$pr")
+            if jq -e '.state != "OPEN" or .isDraft or ([.labels[].name] | index("hold"))' <<<"$pr" > /dev/null; then
+              echo "#$n: no longer open / draft / on hold, skipped"; echo "::endgroup::"; continue
+            fi
+            git fetch -q --no-tags origin +refs/heads/main:refs/remotes/origin/main "+refs/pull/$n/head:refs/remotes/pr/$n"
+            main=$(git rev-parse origin/main)
+            if [ "$(git rev-parse "pr/$n")" != "$sha" ]; then
+              echo "#$n: head moved while fetching, skipped"; echo "::endgroup::"; continue
+            fi
+
+            if python3 "$gate" origin/main "$sha" > "$RUNNER_TEMP/gate.txt" 2>&1; then rc=0; else rc=$?; fi
+            cat "$RUNNER_TEMP/gate.txt"
+            marker="<!-- batch-automerge head=$sha main=$main -->"
+            if [ "$rc" = 1 ]; then
+              { echo "**Batch auto-merge: not merged.** The gate (\`tools/check_batch.py origin/main $sha\`) failed; a human needs to merge or fix this batch."
+                echo; echo '```'; cat "$RUNNER_TEMP/gate.txt"; echo '```'; } > "$RUNNER_TEMP/msg.md"
+              needs_review "$n" "$marker" "$RUNNER_TEMP/msg.md"
+              echo "::endgroup::"; continue
+            elif [ "$rc" != 0 ]; then
+              echo "::error::#$n: gate error (exit $rc)"; errored=1; echo "::endgroup::"; continue
+            fi
+
+            # GitHub computes mergeability lazily (UNKNOWN right after main moved)
+            mergeable=UNKNOWN
+            for i in $(seq 12); do
+              mergeable=$(gh pr view "$n" -R "$R" --json mergeable --jq .mergeable)
+              [ "$mergeable" != UNKNOWN ] && break
+              sleep 5
+            done
+            if [ "$mergeable" != MERGEABLE ]; then
+              { echo "**Batch auto-merge: not merged.** The gate passed but GitHub reports the PR as \`$mergeable\` against main ($main); rebase the branch onto main."
+              } > "$RUNNER_TEMP/msg.md"
+              needs_review "$n" "$marker" "$RUNNER_TEMP/msg.md"
+              echo "::endgroup::"; continue
+            fi
+
+            if gh pr merge "$n" -R "$R" --squash --delete-branch --match-head-commit "$sha"; then
+              merged=$((merged + 1))
+              { echo "**Batch auto-merged** (squash of $sha onto main $main). Gate \`tools/check_batch.py\`:"
+                echo; echo '```'; cat "$RUNNER_TEMP/gate.txt"; echo '```'; } > "$RUNNER_TEMP/msg.md"
+              gh pr comment "$n" -R "$R" --body-file "$RUNNER_TEMP/msg.md"
+            else
+              echo "Batch auto-merge: the gate passed but \`gh pr merge\` failed for $sha; see the workflow run $GITHUB_SERVER_URL/$R/actions/runs/$GITHUB_RUN_ID." > "$RUNNER_TEMP/msg.md"
+              needs_review "$n" "$marker" "$RUNNER_TEMP/msg.md"
+            fi
+            echo "::endgroup::"
+          done
+
+          if [ "$merged" -gt 0 ]; then
+            # a merge pushed with GITHUB_TOKEN may not trigger the legacy Pages build
+            gh api -X POST "repos/$R/pages/builds" || echo "::warning::Pages build request failed (merged $merged PR(s)); the next push will rebuild"
+          fi
+          echo "merged $merged PR(s)"
+          exit "$errored"
