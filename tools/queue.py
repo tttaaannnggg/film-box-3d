@@ -7,10 +7,14 @@ cartridges); items that are neither a carton nor a round top-down item belong in
 anything else goes to skipped.txt (CARTONS: film_cartridge rows that are flat cartons, queued untagged).
 Usage: tools/queue.py [--csv archive_database.csv] [--exclude-file FILE]   -> rewrites queue.txt
 --exclude-file: also leave out the ids listed in FILE (first word per line), e.g. boxes prepared on another branch."""
-import csv, os, sys
+import csv, json, os, sys
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 path = sys.argv[sys.argv.index('--csv') + 1] if '--csv' in sys.argv else os.path.join(root, 'archive_database.csv')
-done = {f[:-5] for f in os.listdir(os.path.join(root, 'annotations')) if f.endswith('.json')}
+ann_dir = os.path.join(root, 'annotations')
+done = {f[:-5] for f in os.listdir(ann_dir) if f.endswith('.json')}
+used = set()  # later scans of two-scan boxes ("scans") belong to the annotation named after the first
+for a in done:
+    used.update(s.rsplit('.', 1)[0] for s in json.load(open(os.path.join(ann_dir, a + '.json'))).get('scans', []))
 skip_path = os.path.join(root, 'skipped.txt')
 skipped = set()
 if os.path.exists(skip_path):
@@ -24,7 +28,7 @@ for r in csv.DictReader(open(path, encoding='utf-8-sig')):
     if r['item_type'] not in ('film_box_outside', 'film_cartridge'):
         continue
     fid = r['filename'].rsplit('.', 1)[0]
-    if fid in done or fid in skipped or fid in excluded:
+    if fid in done or fid in used or fid in skipped or fid in excluded:
         continue
     tag = '  [cartridge]' if r['item_type'] == 'film_cartridge' and fid not in CARTONS else ''
     by_brand.setdefault(r['brand'].strip(), []).append((int(r['index']), fid, r['brand'].strip(), r['product'].strip() + tag))

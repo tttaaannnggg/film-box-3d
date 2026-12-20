@@ -20,7 +20,7 @@ Infrared 750nm (`00036_000`), and the daily batches since. Besides folded carton
 | `tools/inside.py` | registers the archive's `film_box_inside` scan to the outside scan → `"inside"` in the annotation + check overlay `shots/inside_<id>.jpg` |
 | `tools/detect.py` | proposes a draft panel tree from the scan (deskew, strip + fold lines, caps/flaps) |
 | `tools/overlay.py` | draws an annotation on its scan → `shots/overlay_<id>.jpg` (round items: lid outline, rim ring, print up direction) |
-| `tools/shoot.sh` | headless Chrome screenshot of `?box=<id>&fold=<0..1>&az=<deg>[&el=<deg>]` into `shots/` (args: `id fold [az] [el]`; `el` may be negative) |
+| `tools/shoot.sh` | headless Chrome screenshot of `?box=<id>&fold=<0..1>&az=<deg>[&el=<deg>]&preview=1` into `shots/` (args: `id fold [az] [el]`; `el` may be negative; `preview=1` so boxes not scheduled yet render too) |
 | `tools/headless.py` | the one way tools run headless Chrome: a lock file allows ONE instance at a time (little RAM), temp profile removed, process group killed afterwards; `--size 390,844 --dpr 3` for phone shots |
 | `releases.json`, `tools/release.py` | releases, dropped and scheduled (newest first); `release.py schedule <box ids...>` (5 per day after the latest), `schedule --list`, `unschedule <date>`, `add <id> <box ids...> [--title T] [--date D]`, `rm <id>`, `list`, `weeks` |
 | `tools/release_media.py` | a release's preview still `shots/release_<id>.png` (1200×630, as at 00:01 LA on its drop date); `--og` writes the committed link page `drops/d/<date>/` + card `drops/og/<date>.jpg` (sealed until the drop, by the real clock); `--sheet` a QA frame sheet; `--timeline` the drops page card |
