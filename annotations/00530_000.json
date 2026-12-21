@@ -1,0 +1,21 @@
+{
+  "id": "00530_000",
+  "file": "00530_000.jpg",
+  "rotate": -0.5,
+  "inside": {"file": "00530_001.jpg", "mirror": "x", "scale": 1.04185, "angle": 0.0, "offset": [5216.7, -81.3], "iou": 0.941},
+  "panels": [
+    {"id": "B", "rect": [1395, 2066, 3648, 3482], "role": "wall"},
+    {"id": "A", "rect": [1395, 620, 3648, 2066], "role": "wall", "parent": "B", "hinge": "top"},
+    {"id": "tab", "rect": [1395, 0, 3648, 620], "role": "glue", "parent": "A", "hinge": "top"},
+    {"id": "C", "rect": [1395, 3482, 3648, 4944], "role": "wall", "parent": "B", "hinge": "bottom"},
+    {"id": "D", "rect": [1395, 4944, 3648, 6390], "role": "wall", "parent": "C", "hinge": "bottom"},
+    {"id": "capL", "rect": [40, 2066, 1395, 3482], "role": "cap", "parent": "B", "hinge": "left"},
+    {"id": "capR", "rect": [3648, 2066, 5015, 3482], "role": "cap", "parent": "B", "hinge": "right"},
+    {"id": "A_dustL", "rect": [550, 620, 1395, 2066], "role": "dust", "parent": "A", "hinge": "left"},
+    {"id": "A_dustR", "rect": [3648, 620, 4535, 2066], "role": "dust", "parent": "A", "hinge": "right"},
+    {"id": "C_dustL", "rect": [550, 3482, 1395, 4944], "role": "dust", "parent": "C", "hinge": "left"},
+    {"id": "C_dustR", "rect": [3648, 3482, 4490, 4944], "role": "dust", "parent": "C", "hinge": "right"},
+    {"id": "D_dustL", "rect": [165, 4944, 1395, 6390], "role": "dust", "parent": "D", "hinge": "left", "layer": 1},
+    {"id": "D_dustR", "rect": [3648, 4944, 4840, 6390], "role": "dust", "parent": "D", "hinge": "right", "layer": 1}
+  ]
+}
