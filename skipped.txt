@@ -23,3 +23,4 @@
 00832_001  Porst Color Super CN: 35 mm cassette photographed from the side, not a top-down lid
 00833_007  Porst Colorfilm N 21: 126 cartridge and its foil wrap photographed flat, not round
 00833_008  Porst Colorfilm N 21: crumpled foil wrap photographed flat, not round
+00179_001  Agfa Fine-Grain Plenachrome: underside of the same tin as 00179_000 (already built), duplicate item
