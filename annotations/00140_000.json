@@ -1,0 +1,27 @@
+{
+  "id": "00140_000",
+  "file": "00140_000.jpg",
+  "inside": {"file": "00140_001.jpg", "mirror": "x", "scale": 0.97116, "angle": -0.285, "offset": [4459.8, 11.9], "points": [[1070, 241, 3407, 241], [3445, 241, 1109, 241], [193, 2057, 4291, 2025], [1070, 4018, 3407, 3889], [3445, 4018, 1077, 3889]], "iou": 0.94},
+  "panels": [
+    {"id": "B", "rect": [1070, 1109, 3445, 2083], "role": "wall", "mask": false},
+    {"id": "A", "rect": [1070, 241, 3445, 1109], "role": "wall", "parent": "B", "hinge": "top", "mask": false},
+    {"id": "C", "rect": [1070, 2083, 3445, 3005], "role": "wall", "parent": "B", "hinge": "bottom", "mask": false},
+    {"id": "D", "rect": [1070, 3005, 3445, 4018], "role": "wall", "parent": "C", "hinge": "bottom", "mask": false},
+    {"id": "capL", "rect": [200, 1109, 1070, 2083], "role": "cap", "parent": "B", "hinge": "left", "mask": false,
+     "poly": [[205, 1180], [1070, 1150], [1070, 2083], [205, 2055]]},
+    {"id": "capR", "rect": [3445, 1109, 4310, 2083], "role": "cap", "parent": "B", "hinge": "right", "mask": false,
+     "poly": [[3445, 1155], [4300, 1185], [4310, 2020], [3445, 2083]]},
+    {"id": "A_dustL", "rect": [530, 241, 1070, 1109], "role": "dust", "parent": "A", "hinge": "left", "layer": 2, "mask": false,
+     "poly": [[535, 245], [1070, 245], [1070, 1109], [964, 1109], [546, 980]]},
+    {"id": "A_dustR", "rect": [3445, 241, 3985, 1109], "role": "dust", "parent": "A", "hinge": "right", "layer": 2, "mask": false,
+     "poly": [[3445, 245], [3980, 245], [3980, 964], [3535, 1109], [3445, 1109]]},
+    {"id": "C_dustL", "rect": [337, 2083, 1070, 3005], "role": "dust", "parent": "C", "hinge": "left", "layer": 2, "mask": false,
+     "poly": [[345, 2250], [1000, 2218], [1070, 2120], [1070, 3005], [350, 3000]]},
+    {"id": "C_dustR", "rect": [3445, 2083, 4178, 3005], "role": "dust", "parent": "C", "hinge": "right", "layer": 2, "mask": false,
+     "poly": [[3445, 2120], [3535, 2218], [4170, 2250], [4170, 3000], [3445, 3005]]},
+    {"id": "D_dustL", "rect": [321, 3005, 1070, 4018], "role": "dust", "parent": "D", "hinge": "left", "layer": 3, "mask": false,
+     "poly": [[330, 3150], [996, 3134], [1070, 3037], [1070, 4018], [330, 3825]]},
+    {"id": "D_dustR", "rect": [3445, 3005, 4210, 4018], "role": "dust", "parent": "D", "hinge": "right", "layer": 3, "mask": false,
+     "poly": [[3445, 3037], [3535, 3134], [4200, 3166], [4200, 3809], [3445, 4018]]}
+  ]
+}

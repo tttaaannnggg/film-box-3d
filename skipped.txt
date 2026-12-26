@@ -25,3 +25,4 @@
 00833_008  Porst Colorfilm N 21: crumpled foil wrap photographed flat, not round
 00179_001  Agfa Fine-Grain Plenachrome: underside of the same tin as 00179_000 (already built), duplicate item
 00533_000  closed box scanned face by face (3 separate faces), no flat dieline
+00533_001  same item as 00533_000: closed box photographed face by face, no flat dieline
