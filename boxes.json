@@ -11276,6 +11276,315 @@
    "drop": "2027-01-01"
   },
   {
+   "id": "00042_000",
+   "file": "00042_000.jpg",
+   "brand": "Kodak",
+   "product": "Elite Chrome",
+   "format": "35mm",
+   "iso": "100",
+   "process": "E-6",
+   "expiry": "2001-08",
+   "contributor": "@ob.skura",
+   "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00042_000.jpg",
+   "texture": "assets/00042_000.webp",
+   "texture_md": "assets/00042_000_md.webp",
+   "thumb": "assets/00042_000_thumb.webp",
+   "roll": 0,
+   "dims": {
+    "w0": 1.8005,
+    "w1": 1.78
+   },
+   "panels": [
+    {
+     "id": "B",
+     "parent": null,
+     "hinge": null,
+     "role": "wall",
+     "fold": 90,
+     "uv": [
+      0.30975,
+      0.32914,
+      0.69501,
+      0.53818
+     ],
+     "size": [
+      2.755,
+      1.8005
+     ],
+     "stage": [
+      0.0,
+      0.45
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "A",
+     "parent": "B",
+     "hinge": "top",
+     "role": "wall",
+     "fold": 90,
+     "uv": [
+      0.30975,
+      0.12104,
+      0.69501,
+      0.32914
+     ],
+     "size": [
+      2.755,
+      1.78
+     ],
+     "stage": [
+      0.0,
+      0.45
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "C",
+     "parent": "B",
+     "hinge": "bottom",
+     "role": "wall",
+     "fold": 90,
+     "uv": [
+      0.30975,
+      0.53818,
+      0.69501,
+      0.74523
+     ],
+     "size": [
+      2.755,
+      1.78
+     ],
+     "stage": [
+      0.0,
+      0.45
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "D",
+     "parent": "C",
+     "hinge": "bottom",
+     "role": "wall",
+     "fold": 90,
+     "uv": [
+      0.30975,
+      0.74523,
+      0.69501,
+      0.95531
+     ],
+     "size": [
+      2.755,
+      1.8005
+     ],
+     "stage": [
+      0.0,
+      0.45
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "glue",
+     "parent": "A",
+     "hinge": "top",
+     "role": "glue",
+     "fold": 90,
+     "uv": [
+      0.30975,
+      0.05203,
+      0.69501,
+      0.12104
+     ],
+     "size": [
+      2.755,
+      0.593
+     ],
+     "stage": [
+      0.0,
+      0.3
+     ],
+     "inset": 0.004
+    },
+    {
+     "id": "capL",
+     "parent": "B",
+     "hinge": "left",
+     "role": "cap",
+     "fold": 90,
+     "uv": [
+      0.05943,
+      0.32914,
+      0.30975,
+      0.53818
+     ],
+     "size": [
+      1.78,
+      1.8005
+     ],
+     "stage": [
+      0.72,
+      1.0
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "capR",
+     "parent": "B",
+     "hinge": "right",
+     "role": "cap",
+     "fold": 90,
+     "uv": [
+      0.69501,
+      0.32914,
+      0.94155,
+      0.53818
+     ],
+     "size": [
+      1.78,
+      1.8005
+     ],
+     "stage": [
+      0.72,
+      1.0
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "A_dustL",
+     "parent": "A",
+     "hinge": "left",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.19046,
+      0.12104,
+      0.30975,
+      0.32914
+     ],
+     "size": [
+      0.853,
+      1.78
+     ],
+     "stage": [
+      0.46,
+      0.66
+     ],
+     "inset": 0.008
+    },
+    {
+     "id": "A_dustR",
+     "parent": "A",
+     "hinge": "right",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.69501,
+      0.12104,
+      0.81443,
+      0.32914
+     ],
+     "size": [
+      0.854,
+      1.78
+     ],
+     "stage": [
+      0.46,
+      0.66
+     ],
+     "inset": 0.008
+    },
+    {
+     "id": "C_dustL",
+     "parent": "C",
+     "hinge": "left",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.14795,
+      0.53818,
+      0.30975,
+      0.74523
+     ],
+     "size": [
+      1.157,
+      1.78
+     ],
+     "stage": [
+      0.38,
+      0.58
+     ],
+     "inset": 0.012
+    },
+    {
+     "id": "C_dustR",
+     "parent": "C",
+     "hinge": "right",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.69501,
+      0.53818,
+      0.85694,
+      0.74523
+     ],
+     "size": [
+      1.158,
+      1.78
+     ],
+     "stage": [
+      0.38,
+      0.58
+     ],
+     "inset": 0.012
+    },
+    {
+     "id": "D_dustL",
+     "parent": "D",
+     "hinge": "left",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.19046,
+      0.74523,
+      0.30975,
+      0.95531
+     ],
+     "size": [
+      0.853,
+      1.8005
+     ],
+     "stage": [
+      0.54,
+      0.74
+     ],
+     "inset": 0.004
+    },
+    {
+     "id": "D_dustR",
+     "parent": "D",
+     "hinge": "right",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.69501,
+      0.74523,
+      0.81443,
+      0.95531
+     ],
+     "size": [
+      0.854,
+      1.8005
+     ],
+     "stage": [
+      0.54,
+      0.74
+     ],
+     "inset": 0.004
+    }
+   ],
+   "drop": "2027-01-02"
+  },
+  {
    "id": "00044_000",
    "file": "00044_000.jpg",
    "brand": "Fujifilm",
@@ -13688,6 +13997,293 @@
     }
    ],
    "drop": "2026-12-31"
+  },
+  {
+   "id": "00073_000",
+   "file": "00073_000.jpg",
+   "brand": "Fujifilm",
+   "product": "200",
+   "format": "35mm",
+   "iso": "200",
+   "process": "C-41",
+   "expiry": "2026-06",
+   "contributor": "Yrikonchik",
+   "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00073_000.jpg",
+   "texture": "assets/00073_000.webp",
+   "texture_md": "assets/00073_000_md.webp",
+   "thumb": "assets/00073_000_thumb.webp",
+   "roll": 0,
+   "dims": {
+    "w0": 0.9025,
+    "w1": 0.884
+   },
+   "panels": [
+    {
+     "id": "B",
+     "parent": null,
+     "hinge": null,
+     "role": "wall",
+     "fold": 90,
+     "uv": [
+      0.30407,
+      0.25564,
+      0.72625,
+      0.49917
+     ],
+     "size": [
+      1.462,
+      0.9025
+     ],
+     "stage": [
+      0.0,
+      0.45
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "A",
+     "parent": "B",
+     "hinge": "top",
+     "role": "wall",
+     "fold": 90,
+     "uv": [
+      0.30407,
+      0.0055,
+      0.72625,
+      0.25564
+     ],
+     "size": [
+      1.462,
+      0.884
+     ],
+     "stage": [
+      0.0,
+      0.45
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "C",
+     "parent": "B",
+     "hinge": "bottom",
+     "role": "wall",
+     "fold": 90,
+     "uv": [
+      0.30407,
+      0.49917,
+      0.72625,
+      0.74573
+     ],
+     "size": [
+      1.462,
+      0.884
+     ],
+     "stage": [
+      0.0,
+      0.45
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "D",
+     "parent": "C",
+     "hinge": "bottom",
+     "role": "wall",
+     "fold": 90,
+     "uv": [
+      0.30407,
+      0.74573,
+      0.72625,
+      0.9989
+     ],
+     "size": [
+      1.462,
+      0.9025
+     ],
+     "stage": [
+      0.0,
+      0.45
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "capL",
+     "parent": "B",
+     "hinge": "left",
+     "role": "cap",
+     "fold": 90,
+     "uv": [
+      0.03898,
+      0.25564,
+      0.30407,
+      0.49917
+     ],
+     "size": [
+      0.884,
+      0.9025
+     ],
+     "stage": [
+      0.72,
+      1.0
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "capR",
+     "parent": "B",
+     "hinge": "right",
+     "role": "cap",
+     "fold": 90,
+     "uv": [
+      0.72625,
+      0.25564,
+      0.96102,
+      0.49917
+     ],
+     "size": [
+      0.884,
+      0.9025
+     ],
+     "stage": [
+      0.72,
+      1.0
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "A_dustL",
+     "parent": "A",
+     "hinge": "left",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.18654,
+      0.0055,
+      0.30407,
+      0.25564
+     ],
+     "size": [
+      0.407,
+      0.884
+     ],
+     "stage": [
+      0.46,
+      0.66
+     ],
+     "inset": 0.008
+    },
+    {
+     "id": "A_dustR",
+     "parent": "A",
+     "hinge": "right",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.72625,
+      0.0055,
+      0.83714,
+      0.25564
+     ],
+     "size": [
+      0.384,
+      0.884
+     ],
+     "stage": [
+      0.46,
+      0.66
+     ],
+     "inset": 0.008
+    },
+    {
+     "id": "C_dustL",
+     "parent": "C",
+     "hinge": "left",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.13283,
+      0.49917,
+      0.30407,
+      0.74573
+     ],
+     "size": [
+      0.593,
+      0.884
+     ],
+     "stage": [
+      0.38,
+      0.58
+     ],
+     "inset": 0.012
+    },
+    {
+     "id": "C_dustR",
+     "parent": "C",
+     "hinge": "right",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.72625,
+      0.49917,
+      0.8637,
+      0.74573
+     ],
+     "size": [
+      0.476,
+      0.884
+     ],
+     "stage": [
+      0.38,
+      0.58
+     ],
+     "inset": 0.012
+    },
+    {
+     "id": "D_dustL",
+     "parent": "D",
+     "hinge": "left",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.16979,
+      0.74573,
+      0.30407,
+      0.9989
+     ],
+     "size": [
+      0.465,
+      0.9025
+     ],
+     "stage": [
+      0.54,
+      0.74
+     ],
+     "inset": 0.004
+    },
+    {
+     "id": "D_dustR",
+     "parent": "D",
+     "hinge": "right",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.72625,
+      0.74573,
+      0.82703,
+      0.9989
+     ],
+     "size": [
+      0.349,
+      0.9025
+     ],
+     "stage": [
+      0.54,
+      0.74
+     ],
+     "inset": 0.004
+    }
+   ],
+   "drop": "2027-01-02"
   },
   {
    "id": "00074_000",
@@ -22762,6 +23358,317 @@
    "drop": "2026-12-16"
   },
   {
+   "id": "00170_000",
+   "file": "00170_000.jpg",
+   "brand": "Ilford",
+   "product": "XP2 Super",
+   "format": "35mm",
+   "iso": "400",
+   "process": "C-41",
+   "expiry": "2027-09",
+   "contributor": "TheSelousScout",
+   "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00170_000.jpg",
+   "texture": "assets/00170_000.webp",
+   "texture_md": "assets/00170_000_md.webp",
+   "thumb": "assets/00170_000_thumb.webp",
+   "inside": "assets/00170_000_in.webp",
+   "inside_md": "assets/00170_000_in_md.webp",
+   "roll": 0,
+   "dims": {
+    "w0": 0.883,
+    "w1": 0.8638
+   },
+   "panels": [
+    {
+     "id": "B",
+     "parent": null,
+     "hinge": null,
+     "role": "wall",
+     "fold": 90,
+     "uv": [
+      0.30463,
+      0.25513,
+      0.70252,
+      0.46948
+     ],
+     "size": [
+      1.391,
+      0.883
+     ],
+     "stage": [
+      0.0,
+      0.45
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "A",
+     "parent": "B",
+     "hinge": "top",
+     "role": "wall",
+     "fold": 90,
+     "uv": [
+      0.30463,
+      0.02776,
+      0.70252,
+      0.25513
+     ],
+     "size": [
+      1.391,
+      0.8638
+     ],
+     "stage": [
+      0.0,
+      0.45
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "C",
+     "parent": "B",
+     "hinge": "bottom",
+     "role": "wall",
+     "fold": 90,
+     "uv": [
+      0.30463,
+      0.46948,
+      0.70252,
+      0.68709
+     ],
+     "size": [
+      1.391,
+      0.8638
+     ],
+     "stage": [
+      0.0,
+      0.45
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "D",
+     "parent": "C",
+     "hinge": "bottom",
+     "role": "wall",
+     "fold": 90,
+     "uv": [
+      0.30463,
+      0.68709,
+      0.70252,
+      0.91446
+     ],
+     "size": [
+      1.391,
+      0.883
+     ],
+     "stage": [
+      0.0,
+      0.45
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "glue",
+     "parent": "D",
+     "hinge": "bottom",
+     "role": "glue",
+     "fold": 90,
+     "uv": [
+      0.30463,
+      0.91446,
+      0.70252,
+      0.98799
+     ],
+     "size": [
+      1.391,
+      0.294
+     ],
+     "stage": [
+      0.0,
+      0.3
+     ],
+     "inset": 0.004
+    },
+    {
+     "id": "capL",
+     "parent": "B",
+     "hinge": "left",
+     "role": "cap",
+     "fold": 90,
+     "uv": [
+      0.06636,
+      0.25513,
+      0.30463,
+      0.46948
+     ],
+     "size": [
+      0.8638,
+      0.883
+     ],
+     "stage": [
+      0.72,
+      1.0
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "capR",
+     "parent": "B",
+     "hinge": "right",
+     "role": "cap",
+     "fold": 90,
+     "uv": [
+      0.70252,
+      0.25513,
+      0.94365,
+      0.46948
+     ],
+     "size": [
+      0.8638,
+      0.883
+     ],
+     "stage": [
+      0.72,
+      1.0
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "A_dustL",
+     "parent": "A",
+     "hinge": "left",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.13816,
+      0.02776,
+      0.30463,
+      0.25513
+     ],
+     "size": [
+      0.582,
+      0.8638
+     ],
+     "stage": [
+      0.46,
+      0.66
+     ],
+     "inset": 0.008
+    },
+    {
+     "id": "A_dustR",
+     "parent": "A",
+     "hinge": "right",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.70252,
+      0.02776,
+      0.86928,
+      0.25513
+     ],
+     "size": [
+      0.583,
+      0.8638
+     ],
+     "stage": [
+      0.46,
+      0.66
+     ],
+     "inset": 0.008
+    },
+    {
+     "id": "C_dustL",
+     "parent": "C",
+     "hinge": "left",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.1087,
+      0.46948,
+      0.30463,
+      0.68709
+     ],
+     "size": [
+      0.685,
+      0.8638
+     ],
+     "stage": [
+      0.38,
+      0.58
+     ],
+     "inset": 0.012
+    },
+    {
+     "id": "C_dustR",
+     "parent": "C",
+     "hinge": "right",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.70252,
+      0.46948,
+      0.89989,
+      0.68709
+     ],
+     "size": [
+      0.69,
+      0.8638
+     ],
+     "stage": [
+      0.38,
+      0.58
+     ],
+     "inset": 0.012
+    },
+    {
+     "id": "D_dustL",
+     "parent": "D",
+     "hinge": "left",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.13959,
+      0.68709,
+      0.30463,
+      0.91446
+     ],
+     "size": [
+      0.577,
+      0.883
+     ],
+     "stage": [
+      0.54,
+      0.74
+     ],
+     "inset": 0.004
+    },
+    {
+     "id": "D_dustR",
+     "parent": "D",
+     "hinge": "right",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.70252,
+      0.68709,
+      0.86928,
+      0.91446
+     ],
+     "size": [
+      0.583,
+      0.883
+     ],
+     "stage": [
+      0.54,
+      0.74
+     ],
+     "inset": 0.004
+    }
+   ],
+   "drop": "2027-01-02"
+  },
+  {
    "id": "00173_000",
    "model": "round",
    "kind": "tin",
@@ -23754,6 +24661,317 @@
     }
    ],
    "drop": "2027-01-01"
+  },
+  {
+   "id": "00198_000",
+   "file": "00198_000.jpg",
+   "brand": "Agfa",
+   "product": "Agfapan APX 25",
+   "format": "35mm",
+   "iso": "25",
+   "process": "BW",
+   "expiry": "Unknown",
+   "contributor": "@recycling.film",
+   "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00198_000.jpg",
+   "texture": "assets/00198_000.webp",
+   "texture_md": "assets/00198_000_md.webp",
+   "thumb": "assets/00198_000_thumb.webp",
+   "inside": "assets/00198_000_in.webp",
+   "inside_md": "assets/00198_000_in_md.webp",
+   "roll": 0,
+   "dims": {
+    "w0": 0.9155,
+    "w1": 0.8748
+   },
+   "panels": [
+    {
+     "id": "B",
+     "parent": null,
+     "hinge": null,
+     "role": "wall",
+     "fold": 90,
+     "uv": [
+      0.30019,
+      0.33002,
+      0.67523,
+      0.53316
+     ],
+     "size": [
+      1.373,
+      0.9155
+     ],
+     "stage": [
+      0.0,
+      0.45
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "A",
+     "parent": "B",
+     "hinge": "top",
+     "role": "wall",
+     "fold": 90,
+     "uv": [
+      0.30019,
+      0.12896,
+      0.67523,
+      0.33002
+     ],
+     "size": [
+      1.373,
+      0.8748
+     ],
+     "stage": [
+      0.0,
+      0.45
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "C",
+     "parent": "B",
+     "hinge": "bottom",
+     "role": "wall",
+     "fold": 90,
+     "uv": [
+      0.30019,
+      0.53316,
+      0.67523,
+      0.72706
+     ],
+     "size": [
+      1.373,
+      0.8748
+     ],
+     "stage": [
+      0.0,
+      0.45
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "D",
+     "parent": "C",
+     "hinge": "bottom",
+     "role": "wall",
+     "fold": 90,
+     "uv": [
+      0.30019,
+      0.72706,
+      0.67523,
+      0.94708
+     ],
+     "size": [
+      1.373,
+      0.9155
+     ],
+     "stage": [
+      0.0,
+      0.45
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "glue",
+     "parent": "A",
+     "hinge": "top",
+     "role": "glue",
+     "fold": 90,
+     "uv": [
+      0.30019,
+      0.055,
+      0.67523,
+      0.12896
+     ],
+     "size": [
+      1.373,
+      0.32
+     ],
+     "stage": [
+      0.0,
+      0.3
+     ],
+     "inset": 0.004
+    },
+    {
+     "id": "capL",
+     "parent": "B",
+     "hinge": "left",
+     "role": "cap",
+     "fold": 90,
+     "uv": [
+      0.05763,
+      0.33002,
+      0.30019,
+      0.53316
+     ],
+     "size": [
+      0.8748,
+      0.9155
+     ],
+     "stage": [
+      0.72,
+      1.0
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "capR",
+     "parent": "B",
+     "hinge": "right",
+     "role": "cap",
+     "fold": 90,
+     "uv": [
+      0.67523,
+      0.33002,
+      0.92161,
+      0.53316
+     ],
+     "size": [
+      0.8748,
+      0.9155
+     ],
+     "stage": [
+      0.72,
+      1.0
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "A_dustL",
+     "parent": "A",
+     "hinge": "left",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.17673,
+      0.12896,
+      0.30019,
+      0.33002
+     ],
+     "size": [
+      0.452,
+      0.8748
+     ],
+     "stage": [
+      0.46,
+      0.66
+     ],
+     "inset": 0.008
+    },
+    {
+     "id": "A_dustR",
+     "parent": "A",
+     "hinge": "right",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.67523,
+      0.12896,
+      0.80251,
+      0.33002
+     ],
+     "size": [
+      0.466,
+      0.8748
+     ],
+     "stage": [
+      0.46,
+      0.66
+     ],
+     "inset": 0.008
+    },
+    {
+     "id": "C_dustL",
+     "parent": "C",
+     "hinge": "left",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.11991,
+      0.53316,
+      0.30019,
+      0.72706
+     ],
+     "size": [
+      0.66,
+      0.8748
+     ],
+     "stage": [
+      0.38,
+      0.58
+     ],
+     "inset": 0.012
+    },
+    {
+     "id": "C_dustR",
+     "parent": "C",
+     "hinge": "right",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.67523,
+      0.53316,
+      0.85933,
+      0.72706
+     ],
+     "size": [
+      0.674,
+      0.8748
+     ],
+     "stage": [
+      0.38,
+      0.58
+     ],
+     "inset": 0.012
+    },
+    {
+     "id": "D_dustL",
+     "parent": "D",
+     "hinge": "left",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.15078,
+      0.72706,
+      0.30019,
+      0.94708
+     ],
+     "size": [
+      0.547,
+      0.9155
+     ],
+     "stage": [
+      0.54,
+      0.74
+     ],
+     "inset": 0.004
+    },
+    {
+     "id": "D_dustR",
+     "parent": "D",
+     "hinge": "right",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.67523,
+      0.72706,
+      0.82682,
+      0.94708
+     ],
+     "size": [
+      0.555,
+      0.9155
+     ],
+     "stage": [
+      0.54,
+      0.74
+     ],
+     "inset": 0.004
+    }
+   ],
+   "drop": "2027-01-02"
   },
   {
    "id": "00267_000",
@@ -26413,6 +27631,295 @@
     }
    ],
    "drop": "2026-12-18"
+  },
+  {
+   "id": "00364_000",
+   "file": "00364_000.jpg",
+   "brand": "Polaroid",
+   "product": "Image Instant Film",
+   "format": "Instant Integral Film",
+   "iso": "640",
+   "process": "Instant",
+   "expiry": "2007-07",
+   "contributor": "@ellafridalindblom",
+   "source": "https://github.com/dekuNukem/Film-Packaging/blob/master/film_packaging/archive/00364_000.jpg",
+   "texture": "assets/00364_000.webp",
+   "texture_md": "assets/00364_000_md.webp",
+   "thumb": "assets/00364_000_thumb.webp",
+   "inside": "assets/00364_000_in.webp",
+   "inside_md": "assets/00364_000_in_md.webp",
+   "roll": 0,
+   "dims": {
+    "w0": 1.628,
+    "w1": 0.3123
+   },
+   "panels": [
+    {
+     "id": "F",
+     "parent": null,
+     "hinge": null,
+     "role": "wall",
+     "fold": 90,
+     "uv": [
+      0.16525,
+      0.09125,
+      0.8075,
+      0.4945
+     ],
+     "size": [
+      1.508,
+      1.628
+     ],
+     "stage": [
+      0.0,
+      0.45
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "T",
+     "parent": "F",
+     "hinge": "top",
+     "role": "wall",
+     "fold": 90,
+     "uv": [
+      0.16525,
+      0.0045,
+      0.8075,
+      0.09125
+     ],
+     "size": [
+      1.508,
+      0.3123
+     ],
+     "stage": [
+      0.0,
+      0.45
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "N",
+     "parent": "F",
+     "hinge": "bottom",
+     "role": "wall",
+     "fold": 90,
+     "uv": [
+      0.16525,
+      0.4945,
+      0.8075,
+      0.5695
+     ],
+     "size": [
+      1.508,
+      0.3123
+     ],
+     "stage": [
+      0.0,
+      0.45
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "K",
+     "parent": "N",
+     "hinge": "bottom",
+     "role": "wall",
+     "fold": 90,
+     "uv": [
+      0.16525,
+      0.5695,
+      0.8075,
+      0.98025
+     ],
+     "size": [
+      1.508,
+      1.628
+     ],
+     "stage": [
+      0.0,
+      0.45
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "capL",
+     "parent": "F",
+     "hinge": "left",
+     "role": "cap",
+     "fold": 90,
+     "uv": [
+      0.03492,
+      0.09125,
+      0.16525,
+      0.4945
+     ],
+     "size": [
+      0.3123,
+      1.628
+     ],
+     "stage": [
+      0.72,
+      1.0
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "capR",
+     "parent": "F",
+     "hinge": "right",
+     "role": "cap",
+     "fold": 90,
+     "uv": [
+      0.8075,
+      0.09125,
+      0.93356,
+      0.4945
+     ],
+     "size": [
+      0.3123,
+      1.628
+     ],
+     "stage": [
+      0.72,
+      1.0
+     ],
+     "inset": 0.0
+    },
+    {
+     "id": "T_dustL",
+     "parent": "T",
+     "hinge": "left",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.03492,
+      0.0045,
+      0.16525,
+      0.09125
+     ],
+     "size": [
+      0.306,
+      0.3123
+     ],
+     "stage": [
+      0.46,
+      0.66
+     ],
+     "inset": 0.008
+    },
+    {
+     "id": "T_dustR",
+     "parent": "T",
+     "hinge": "right",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.8075,
+      0.0045,
+      0.93356,
+      0.09125
+     ],
+     "size": [
+      0.296,
+      0.3123
+     ],
+     "stage": [
+      0.46,
+      0.66
+     ],
+     "inset": 0.008
+    },
+    {
+     "id": "N_dustL",
+     "parent": "N",
+     "hinge": "left",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.03492,
+      0.4945,
+      0.16525,
+      0.5695
+     ],
+     "size": [
+      0.306,
+      0.3123
+     ],
+     "stage": [
+      0.46,
+      0.66
+     ],
+     "inset": 0.008
+    },
+    {
+     "id": "N_dustR",
+     "parent": "N",
+     "hinge": "right",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.8075,
+      0.4945,
+      0.93356,
+      0.5695
+     ],
+     "size": [
+      0.296,
+      0.3123
+     ],
+     "stage": [
+      0.46,
+      0.66
+     ],
+     "inset": 0.008
+    },
+    {
+     "id": "K_dustL",
+     "parent": "K",
+     "hinge": "left",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.03492,
+      0.5695,
+      0.16525,
+      0.98025
+     ],
+     "size": [
+      0.306,
+      1.628
+     ],
+     "stage": [
+      0.54,
+      0.74
+     ],
+     "inset": 0.004
+    },
+    {
+     "id": "K_dustR",
+     "parent": "K",
+     "hinge": "right",
+     "role": "dust",
+     "fold": 90,
+     "uv": [
+      0.8075,
+      0.5695,
+      0.93356,
+      0.98025
+     ],
+     "size": [
+      0.296,
+      1.628
+     ],
+     "stage": [
+      0.54,
+      0.74
+     ],
+     "inset": 0.004
+    }
+   ],
+   "drop": "2027-01-02"
   },
   {
    "id": "00374_000",
